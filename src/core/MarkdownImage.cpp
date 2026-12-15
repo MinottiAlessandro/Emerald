@@ -357,6 +357,8 @@ References collectReferences(const QString &source,
     if (definitionLines)
         definitionLines->clear();
     References result;
+    if (!source.contains(QStringLiteral("]:")))
+        return result;
     const QString masked = MarkdownComment::masked(
         source, MarkdownComment::ranges(source));
     const QStringList lines = masked.split(QLatin1Char('\n'),

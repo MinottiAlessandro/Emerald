@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AppTheme.h"
+#include "BackgroundTask.h"
 #include "DialogUtils.h"
 #include "GraphPage.h"
 #include "MarkdownEditor.h"
@@ -1372,15 +1373,8 @@ MainWindow::MainWindow(const QString &standalonePath, QWidget *parent)
     m_rescanTimer = new QTimer(this);
     m_rescanTimer->setSingleShot(true);
     m_rescanTimer->setInterval(250);
-    connect(m_rescanTimer, &QTimer::timeout, this, [this] {
-        if (!m_vault)
-            return;
-        rescanVaultIncremental(); // keeps the open note selected and folders expanded
-        // A backup-rename save (e.g. Vim) swaps the note's inode, dropping the
-        // file watch with no further fileChanged — so reconcile the open note
-        // here too, or it would stay stale until reopened.
-        syncOpenNoteFromDisk();
-    });
+    connect(m_rescanTimer, &QTimer::timeout, this,
+            &MainWindow::checkVaultDirectories);
     // A save can fire a burst of file events (write, rename). Coalesce
     // them so we read the file once it has settled, never mid-write.
     m_reloadTimer = new QTimer(this);
@@ -3797,6 +3791,8 @@ void MainWindow::updateVaultTitle() {
 
 void MainWindow::startIndexRebuild() {
     ++m_indexGeneration;
+    m_rescanTimer->stop();
+    m_changedDirectories.clear();
     m_pendingIndexChanges.clear();
     const int generation = m_indexGeneration;
 
@@ -3863,6 +3859,7 @@ void MainWindow::startIndexRebuild() {
         }
         m_pendingIndexChanges.clear();
         m_searchIndex = std::move(built->search);
+        m_searchPopup->indexChanged();
         m_linkGraphIndex = std::move(built->graph);
         refreshGraphPage();
     }, Qt::QueuedConnection);
@@ -3941,9 +3938,17 @@ void MainWindow::rescanVaultIncremental(bool preserveExpansion) {
         return;
 
     const QHash<QString, NoteFileMeta> previous = m_noteMeta;
+    const QStringList folders = m_vault->folders();
     m_vault->scan();
+    const auto &notes = m_vault->notes();
+    const bool structureChanged = folders != m_vault->folders() ||
+        previous.size() != notes.size() ||
+        std::any_of(notes.cbegin(), notes.cend(), [&](const Note &note) {
+            return !previous.contains(note.path);
+        });
     updateIndexForScannedVault(previous);
-    refreshTree(preserveExpansion);
+    if (structureChanged || !preserveExpansion)
+        refreshTree(preserveExpansion);
 }
 
 MainWindow::NoteFileMeta MainWindow::noteFileMeta(const Note &note) const {
@@ -3979,6 +3984,8 @@ void MainWindow::updateIndexForScannedVault(
             old.value().size != meta.size ||
             old.value().modified != meta.modified) {
             trackIndexChange(note.path);
+            if (auto *model = static_cast<NoteTreeModel *>(m_noteTreeModel))
+                model->updateModificationTime(note.path, meta.modified);
             QString error;
             const QString content = Vault::read(note.path, &error);
             if (!error.isEmpty())
@@ -4636,31 +4643,116 @@ void MainWindow::watchCurrent() {
 void MainWindow::watchVaultDirs() {
     if (!m_watcher)
         return;
-    QStringList desired;
+    m_vaultDirectories.clear();
     if (m_vault) {
         const QDir rootDir(m_vault->root());
-        desired << m_vault->root();
+        m_vaultDirectories.insert(m_vault->root());
         for (const QString &rel : m_vault->folders())
-            desired << rootDir.filePath(rel);
+            m_vaultDirectories.insert(rootDir.filePath(rel));
     }
-    const QStringList current = m_watcher->directories();
-    QStringList toRemove;
-    for (const QString &d : current)
-        if (!desired.contains(d))
-            toRemove << d;
+    const QStringList watched = m_watcher->directories();
+    const QSet<QString> current(watched.cbegin(), watched.cend());
+    const auto toRemove = current - m_vaultDirectories;
+    const auto toAdd = m_vaultDirectories - current;
     if (!toRemove.isEmpty())
-        m_watcher->removePaths(toRemove);
-    QStringList toAdd;
-    for (const QString &d : desired)
-        if (!current.contains(d))
-            toAdd << d;
+        m_watcher->removePaths(toRemove.values());
     if (!toAdd.isEmpty())
-        m_watcher->addPaths(toAdd);
+        m_watcher->addPaths(toAdd.values());
 }
 
-// A note was added, removed, or renamed in a vault folder by another program.
-// Defer the rescan so a burst of events collapses into a single rebuild.
-void MainWindow::onVaultDirChanged(const QString &) { m_rescanTimer->start(); }
+void MainWindow::onVaultDirChanged(const QString &path) {
+    if (!m_vault || !m_vaultDirectories.contains(path))
+        return;
+    m_changedDirectories.insert(path);
+    m_rescanTimer->start();
+}
+
+void MainWindow::checkVaultDirectories() {
+    if (!m_vault || m_directoryCheckRunning || m_changedDirectories.isEmpty())
+        return;
+
+    // An atomic autosave changes a directory too. Do not ignore that event:
+    // another program may have added or replaced a sibling in the same burst.
+    const auto *model = static_cast<NoteTreeModel *>(m_noteTreeModel);
+    QHash<QString, int> counts;
+    for (const QString &dir : std::as_const(m_changedDirectories)) {
+        if (m_vaultDirectories.contains(dir))
+            counts.insert(dir, model->rowCount(model->indexForDir(dir)));
+    }
+    m_changedDirectories.clear();
+    if (counts.isEmpty())
+        return;
+
+    struct Changes {
+        bool structure = false;
+        QStringList modified;
+    };
+    m_directoryCheckRunning = true;
+    const int generation = m_indexGeneration;
+    runBackgroundTask(this, [counts, dirs = m_vaultDirectories, notes = m_noteMeta] {
+        Changes changes;
+        for (auto dir = counts.cbegin(); dir != counts.cend(); ++dir) {
+            int entries = 0;
+            QDirIterator it(dir.key(), QDir::Files | QDir::Dirs |
+                                       QDir::NoDotAndDotDot);
+            while (it.hasNext()) {
+                const QString path = it.next();
+                const QFileInfo info = it.fileInfo();
+                if (info.isDir()) {
+                    if (!dirs.contains(path))
+                        return Changes{true, {}};
+                } else {
+                    if (!path.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive))
+                        continue;
+                    const auto old = notes.constFind(path);
+                    if (old == notes.cend())
+                        return Changes{true, {}};
+                    if (old->size != info.size() || old->modified != info.lastModified())
+                        changes.modified.append(path);
+                }
+                ++entries;
+            }
+            if (entries != dir.value() || !QFileInfo(dir.key()).isDir())
+                return Changes{true, {}};
+        }
+        return changes;
+    }, [this, generation, counts](const Changes &changes) {
+        m_directoryCheckRunning = false;
+        if (m_vault && generation == m_indexGeneration) {
+            if (changes.structure) {
+                rescanVaultIncremental();
+            } else {
+                for (const QString &path : changes.modified) {
+                    if (path == m_currentPath || !m_noteMeta.contains(path))
+                        continue;
+                    // Re-read the current version. A save or move may have
+                    // completed since the worker compared the metadata.
+                    QString error;
+                    const QString content = Vault::read(path, &error);
+                    if (!error.isEmpty())
+                        continue;
+                    const QString title = Vault::titleFromPath(path);
+                    m_searchIndex.updateNote(path, title, content);
+                    m_linkGraphIndex.updateNote(path, title, content);
+                    markNoteMetaCurrent(path, title);
+                    static_cast<NoteTreeModel *>(m_noteTreeModel)
+                        ->updateModificationTime(path, m_noteMeta.value(path).modified);
+                }
+                if (!changes.modified.isEmpty())
+                    refreshGraphPage();
+            }
+            if (changes.structure || !changes.modified.isEmpty())
+                m_searchPopup->indexChanged();
+            // Backup/rename saves can drop the file watch entirely.
+            if (!m_currentPath.isEmpty() &&
+                counts.contains(QFileInfo(m_currentPath).absolutePath()))
+                syncOpenNoteFromDisk();
+        }
+        // A second burst can settle while the previous check is running.
+        if (!m_rescanTimer->isActive() && !m_changedDirectories.isEmpty())
+            checkVaultDirectories();
+    });
+}
 
 // The open note's file changed on disk (another program saved it). Defer the
 // reconcile so a save's burst of events collapses into one read of the settled
@@ -4753,6 +4845,7 @@ void MainWindow::syncOpenNoteFromDisk(bool discard) {
         updateReadModeUi();
     } else {
         m_searchIndex.updateNote(m_currentPath, m_currentTitle, disk);
+        m_searchPopup->indexChanged();
         m_linkGraphIndex.updateNote(m_currentPath, m_currentTitle, disk);
         refreshGraphPage();
         markNoteMetaCurrent(m_currentPath, m_currentTitle);

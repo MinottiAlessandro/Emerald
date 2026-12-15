@@ -28,6 +28,20 @@ public:
         int line = 0; // one-based source line; 0 for title matches
     };
 
+    // A popup can have thousands of matches in a single document. Keep
+    // the compressed, comment-masked sources from that query and expand
+    // only the document currently being displayed.
+    class Snippets {
+    public:
+        QString forMatch(const Result &match) const;
+
+    private:
+        friend class SearchIndex;
+        QHash<QString, QByteArray> sources;
+        mutable QString cachedPath;
+        mutable QString cachedText;
+    };
+
     void rebuild(const Vault &vault);
     void clear();
     void updateNote(const QString &path, const QString &title,
@@ -38,7 +52,9 @@ public:
 
     // Individual occurrences ranked across the vault. A non-positive limit
     // returns every match; callers can display the list incrementally.
-    QList<Result> search(const QString &query, int limit = 50) const;
+    // When deferred is supplied, use deferred->forMatch() for display text.
+    QList<Result> search(const QString &query, int limit = 50,
+                         Snippets *deferred = nullptr) const;
 
     // Match only against note titles (for a quick "go to note" picker). A note
     // matches when its title contains every query token; shorter titles and
@@ -58,6 +74,7 @@ private:
         // one candidate at a time, never a second uncompressed vault copy.
         QByteArray searchContent;
         QVector<int> lineStarts;
+        int contentLength = 0;
     };
     struct Posting {
         int docId = 0;

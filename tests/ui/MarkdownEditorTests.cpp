@@ -980,6 +980,27 @@ int main(int argc, char **argv) {
               !editor.document()->isUndoAvailable(),
           QStringLiteral("code-box padding must preserve source and undo history"));
 
+    {
+        MarkdownEditor incremental;
+        incremental.setPlainText("before\n~~~cpp\none\ntwo\nthree\nfour\n~~~\nafter");
+        const auto body = incremental.document()->findBlockByNumber(5);
+        QTextCursor typing(body);
+        typing.insertText("changed ");
+        QApplication::processEvents();
+        check(body.blockFormat().leftMargin() > 0,
+              QStringLiteral("a partial edit reuses the preceding tilde fence"));
+        QTextCursor opening(incremental.document()->findBlockByNumber(1));
+        opening.deleteChar();
+        QApplication::processEvents();
+        check(qFuzzyIsNull(body.blockFormat().leftMargin()),
+              QStringLiteral("deleting an opening fence updates later blocks"));
+        opening.insertText("~");
+        QApplication::processEvents();
+        check(body.blockFormat().leftMargin() > 0 &&
+                  qFuzzyIsNull(incremental.document()->lastBlock().blockFormat().leftMargin()),
+              QStringLiteral("restoring a fence propagates through the closing line"));
+    }
+
     // Click the Edit Mode header through the viewport, including blocks whose
     // contents extend beyond the button's hit-test area or the visible page.
     {
@@ -2024,6 +2045,21 @@ int main(int argc, char **argv) {
                   QTextBlockFormat::FixedHeight,
           QStringLiteral("reference and Obsidian image forms should become "
                          "Edit Mode block previews"));
+
+    editor.setPlainText("![Reference][hero]\n\n[hero]\n: wide.png");
+    editor.moveCursor(QTextCursor::End);
+    QTextCursor join(editor.document()->findBlockByNumber(2));
+    join.movePosition(QTextCursor::EndOfBlock);
+    join.deleteChar();
+    QApplication::processEvents();
+    check(editor.document()->firstBlock().blockFormat().lineHeightType() ==
+              QTextBlockFormat::FixedHeight,
+          QStringLiteral("joining lines introduces the first image definition"));
+    join.deleteChar();
+    QApplication::processEvents();
+    check(editor.document()->firstBlock().blockFormat().lineHeightType() !=
+              QTextBlockFormat::FixedHeight,
+          QStringLiteral("removing the final definition clears its preview"));
 
     // Covers remain rendered while typing adjacent prose, but reveal their
     // source when entered or selected. Verify actual pixels and text geometry,

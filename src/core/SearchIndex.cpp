@@ -61,6 +61,7 @@ QStringList SearchIndex::tokenize(const QString &text) {
 void SearchIndex::indexDoc(int id, const QString &content) {
     Doc &doc = m_docs[id];
     doc.searchContent = qCompress(content.toUtf8(), 1);
+    doc.contentLength = content.size();
     doc.lineStarts = {0};
     QHash<QString, QVector<int>> positions;
     forEachToken(doc.title, [&](const QString &term) { positions[term]; });
@@ -182,9 +183,30 @@ void SearchIndex::ensureSortedTerms() const {
     m_termsDirty = false;
 }
 
+QString SearchIndex::Snippets::forMatch(const Result &match) const {
+    if (match.position < 0)
+        return {};
+    if (cachedPath != match.path) {
+        const auto it = sources.constFind(match.path);
+        if (it == sources.cend())
+            return {};
+        cachedText = QString::fromUtf8(qUncompress(it.value()));
+        cachedPath = match.path;
+    }
+    const int start = cachedText.lastIndexOf(QLatin1Char('\n'), match.position) + 1;
+    int end = cachedText.indexOf(QLatin1Char('\n'), match.position);
+    if (end < 0)
+        end = cachedText.size();
+    return makeSnippet(cachedText.mid(start, end - start),
+                       match.position - start, match.length);
+}
+
 QList<SearchIndex::Result> SearchIndex::search(const QString &query,
-                                               int limit) const {
+                                               int limit,
+                                               Snippets *deferred) const {
     EMERALD_PROFILE_SCOPE("SearchIndex::search");
+    if (deferred)
+        *deferred = {};
     const QString queryText = query.trimmed();
     const QStringList tokens = tokenize(queryText);
     if (tokens.isEmpty())
@@ -227,6 +249,10 @@ QList<SearchIndex::Result> SearchIndex::search(const QString &query,
             return {};
     }
 
+    // For a plain token the posting already proves a prefix match. Only
+    // phrase scoring and eager snippets need the actual text during ranking.
+    const bool simplePrefix = tokens.size() == 1 &&
+        tokens.first().compare(queryText, Qt::CaseInsensitive) == 0;
     QList<Result> results;
     for (int id : candidates) {
         const Doc &doc = m_docs[id];
@@ -252,8 +278,10 @@ QList<SearchIndex::Result> SearchIndex::search(const QString &query,
             ++anchorToken;
         if (anchorToken == hits.size())
             continue;
-        const QString content =
-            QString::fromUtf8(qUncompress(doc.searchContent));
+        if (deferred)
+            deferred->sources.insert(doc.path, doc.searchContent);
+        const QString content = simplePrefix && (deferred || limit > 0)
+            ? QString() : QString::fromUtf8(qUncompress(doc.searchContent));
         int previousStart = -1;
         int previousEnd = -1;
         for (const Hit &anchor : hits.at(anchorToken)) {
@@ -264,7 +292,7 @@ QList<SearchIndex::Result> SearchIndex::search(const QString &query,
             const int lineStart = doc.lineStarts.at(lineIndex);
             const int lineEnd = lineIndex + 1 < doc.lineStarts.size()
                                     ? doc.lineStarts.at(lineIndex + 1) - 1
-                                    : content.size();
+                                    : doc.contentLength;
             int start = anchor.position;
             int end = start + tokens.at(anchorToken).size();
             int matched = 0;
@@ -298,7 +326,7 @@ QList<SearchIndex::Result> SearchIndex::search(const QString &query,
                 continue;
             previousStart = start;
             previousEnd = end;
-            const bool phrase =
+            const bool phrase = simplePrefix ||
                 QStringView(content)
                     .mid(start, end - start)
                     .compare(queryText, Qt::CaseInsensitive) == 0;
@@ -308,7 +336,7 @@ QList<SearchIndex::Result> SearchIndex::search(const QString &query,
                               qMax(0, 500 - (end - start));
             results.append(
                 {doc.path, doc.title,
-                 limit > 0
+                 deferred || limit > 0
                      ? QString()
                      : makeSnippet(content.mid(lineStart, lineEnd - lineStart),
                                    start - lineStart, end - start),
@@ -332,7 +360,7 @@ QList<SearchIndex::Result> SearchIndex::search(const QString &query,
     } else {
         std::sort(results.begin(), results.end(), better);
     }
-    if (limit > 0) {
+    if (!deferred && limit > 0) {
         for (Result &result : results) {
             if (result.position < 0)
                 continue;

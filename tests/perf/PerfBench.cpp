@@ -540,14 +540,6 @@ int main(int argc, char **argv) {
                   : -1,
               QStringLiteral("KiB"));
 
-    const ChunkedIndexResult chunked = chunkedIndex(vault);
-    addMetric(metrics, QStringLiteral("startup_index_first_chunk"),
-              chunked.firstChunkMs, QStringLiteral("ms"));
-    addMetric(metrics, QStringLiteral("startup_index_complete"),
-              chunked.totalMs, QStringLiteral("ms"));
-    addMetric(metrics, QStringLiteral("startup_index_chunks"),
-              chunked.chunks, QStringLiteral("count"));
-
     const QStringList queries{
         QStringLiteral("emerald"), QStringLiteral("markdown search"),
         QStringLiteral("performance cache"), QStringLiteral("formula render"),
@@ -728,6 +720,17 @@ int main(int argc, char **argv) {
               QStringLiteral("ms"));
 
     addPeakRssMetric(QStringLiteral("rss_final"));
+
+    // This synthetic startup pass builds its own index. Keep it out of the
+    // main memory measurements and release the first index before starting.
+    index.clear();
+    const ChunkedIndexResult chunked = chunkedIndex(vault);
+    addMetric(metrics, QStringLiteral("startup_index_first_chunk"),
+              chunked.firstChunkMs, QStringLiteral("ms"));
+    addMetric(metrics, QStringLiteral("startup_index_complete"),
+              chunked.totalMs, QStringLiteral("ms"));
+    addMetric(metrics, QStringLiteral("startup_index_chunks"),
+              chunked.chunks, QStringLiteral("count"));
 
     QJsonObject root;
     root.insert(QStringLiteral("schema"), QStringLiteral("emerald-perf-v1"));

@@ -190,6 +190,7 @@ add_executable(emerald WIN32 MACOSX_BUNDLE
   src/ui/MarkdownStyle.h
   src/ui/MathRender.h
   src/ui/MathRender.cpp
+  src/ui/BackgroundTask.h
   src/ui/SearchPopup.h
   src/ui/SearchPopup.cpp
   src/ui/SpellLanguageDialog.h
@@ -464,6 +465,10 @@ if(EMERALD_BUILD_EDITOR_TESTS)
   add_executable(emerald_search_popup_tests
     tests/ui/SearchPopupTests.cpp
     src/core/SearchIndex.h
+    src/core/SearchIndex.cpp
+    src/core/Vault.cpp
+    src/core/WikiLink.cpp
+    src/core/MarkdownWikiLinkScanner.cpp
     src/ui/SearchPopup.h
     src/ui/SearchPopup.cpp
   )
@@ -476,6 +481,7 @@ if(EMERALD_BUILD_EDITOR_TESTS)
 
   add_executable(emerald_main_window_graph_tests
     tests/ui/MainWindowGraphTests.cpp
+    tests/perf/WindowBench.cpp
     src/core/Note.h
     src/core/ContentSecurity.h
     src/core/ContentSecurity.cpp

@@ -327,23 +327,24 @@ QLineEdit#searchInput {
 QLineEdit#searchInput:focus {
     border: none;
 }
-QListWidget#searchResults {
+QListView#searchResults {
+    outline: 0;
     background: transparent;
     border: none;
     padding: 0;
     min-height: 90px;
     max-height: 360px;
 }
-QListWidget#searchResults::item {
+QListView#searchResults::item {
     color: #9fbeae;
     padding: 7px 9px;
     border-radius: 4px;
     margin: 1px 0;
 }
-QListWidget#searchResults::item:hover {
+QListView#searchResults::item:hover {
     background: #18241e;
 }
-QListWidget#searchResults::item:selected {
+QListView#searchResults::item:selected {
     background: #1d3d2d;
     color: #e1f4ea;
 }

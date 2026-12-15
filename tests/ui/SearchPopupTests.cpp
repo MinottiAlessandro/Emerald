@@ -1,43 +1,31 @@
 #include "core/SearchIndex.h"
+#include "core/Perf.h"
+#include <QElapsedTimer>
+#include <QThread>
 #include "ui/SearchPopup.h"
 
 #include <QApplication>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QListView>
 #include <QTextStream>
 
-// Broken-link mode never queries the full-text index. These two definitions
-// satisfy SearchPopup's normal search branches without pulling the entire Vault
-// implementation into this focused widget regression test.
-QList<SearchIndex::Result> SearchIndex::search(const QString &query, int) const {
-    if (query.isEmpty())
-        return {};
-    return {
-        {QStringLiteral("/vault/One.md"),
-         QStringLiteral("One"),
-         {},
-         3,
-         10,
-         6,
-         2},
-        {QStringLiteral("/vault/One.md"),
-         QStringLiteral("One"),
-         {},
-         2,
-         40,
-         6,
-         5},
-        {QStringLiteral("/vault/Three.md"), QStringLiteral("Three"), {}, 1}};
-}
-
-QList<SearchIndex::Result> SearchIndex::searchTitles(const QString &, int) const {
-    return {};
-}
+Q_LOGGING_CATEGORY(emeraldPerf, "emerald.perf.tests")
 
 namespace {
 int failures = 0;
+
+template <typename Predicate>
+bool waitUntil(Predicate ready) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!ready() && timer.elapsed() < 3000) {
+        QApplication::processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(1);
+    }
+    return ready();
+}
 
 void check(bool condition, const QString &message) {
     if (condition)
@@ -54,6 +42,9 @@ int main(int argc, char **argv) {
     parent.show();
 
     SearchIndex index;
+    index.updateNote("/vault/One.md", "One", QString(10, ' ') + "needle" +
+                     QString(24, ' ') + "needle");
+    index.updateNote("/vault/Three.md", "Three", "needlepoint");
     SearchPopup popup(&index, &parent);
     const QList<SearchPopup::BrokenLinkItem> items{
         {QStringLiteral("[[Missing]] — Missing note\nFrom Source.md · Line 2"),
@@ -69,19 +60,19 @@ int main(int argc, char **argv) {
     auto *counter =
         popup.findChild<QLabel *>(QStringLiteral("searchMatchCounter"));
     auto *results =
-        popup.findChild<QListWidget *>(QStringLiteral("searchResults"));
+        popup.findChild<QListView *>(QStringLiteral("searchResults"));
     check(popup.isVisible(), QStringLiteral("broken-link popup is visible"));
     check(input && results && title && counter,
           QStringLiteral("popup exposes its compact command-palette controls"));
     check(title && title->text() == QStringLiteral("Broken links"),
           QStringLiteral("popup identifies the active command mode"));
     if (input && results) {
-        check(results->count() == 2,
+        check(results->model()->rowCount() == 2,
               QStringLiteral("all broken links are initially listed"));
         input->setText(QStringLiteral("empty"));
         QApplication::processEvents();
-        check(results->count() == 1 &&
-                  results->item(0)->text().contains(QStringLiteral("Blank")),
+        check(results->model()->rowCount() == 1 &&
+                  results->model()->index(0, 0).data().toString().contains(QStringLiteral("Blank")),
               QStringLiteral("broken links filter by their displayed details"));
 
         QString openedPath;
@@ -117,10 +108,9 @@ int main(int argc, char **argv) {
         QObject::connect(&popup, &SearchPopup::searchCancelled,
                          [&] { ++cancelled; });
         input->setText(QStringLiteral("needle"));
-        QApplication::processEvents();
-        check(results->count() == 3 && counter && counter->isVisible() &&
+        check(waitUntil([&] { return results->model()->rowCount() == 3; }) && counter && counter->isVisible() &&
                   counter->text() == QStringLiteral("0 / 3") &&
-                  results->currentRow() == -1 && previews == 0,
+                  results->currentIndex().row() == -1 && previews == 0,
               QStringLiteral(
                   "vault search starts with no selected result or preview"));
         QApplication::sendEvent(input, &enter);
@@ -139,7 +129,7 @@ int main(int argc, char **argv) {
               QStringLiteral(
                   "a second occurrence in the same note has its own preview"));
         input->setText(QStringLiteral("changed"));
-        check(results->currentRow() == -1 && previews == 2,
+        check(results->currentIndex().row() == -1 && previews == 2,
               QStringLiteral(
                   "query changes clear selection without previewing a result"));
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
@@ -150,12 +140,29 @@ int main(int argc, char **argv) {
         input->setText(QStringLiteral("needle"));
         QApplication::sendEvent(input, &down);
         QApplication::sendEvent(input, &enter);
-        check(accepted == 1 && cancelled == 1 && !popup.isVisible(),
+        check(waitUntil([&] { return accepted == 1; }) && cancelled == 1 && !popup.isVisible(),
               QStringLiteral("Enter commits without also cancelling"));
 
+        // Launch a worker, change the query before it can publish, then
+        // choose from the replacement. Neither focus nor a stale arrow
+        // should follow the old query.
+        popup.showCentered(false);
+        input->setText("needle");
+        QApplication::sendEvent(input, &down);
+        input->setText("needlepoint");
+        check(waitUntil([&] { return results->model()->rowCount() == 1; }) &&
+                  results->model()->index(0, 0).data().toString().contains("Three") &&
+                  results->currentIndex().row() == -1,
+              QStringLiteral("stale worker and keyboard selection are discarded"));
+        input->setText("needle");
+        QApplication::sendEvent(input, &down);
+        QApplication::sendEvent(input, &escape);
         popup.showCentered(true);
+        input->setText("Three");
         QApplication::processEvents();
-        check(title && title->text() == QStringLiteral("Go to note"),
+        check(title && title->text() == QStringLiteral("Go to note") &&
+                  results->model()->rowCount() == 1 &&
+                  results->model()->index(0, 0).data().toString() == "Three",
               QStringLiteral("quick-open updates the command-palette title"));
 
         int selectedHeading = -1;
@@ -166,13 +173,13 @@ int main(int argc, char **argv) {
                             {QStringLiteral("Details"), 2, 84}});
         QApplication::processEvents();
         check(title && title->text() == QStringLiteral("Note index") &&
-                  results->count() == 3 && counter && counter->isVisible() &&
+                  results->model()->rowCount() == 3 && counter && counter->isVisible() &&
                   counter->text() == QStringLiteral("1 / 3") &&
-                  results->item(1)->text().startsWith(QChar(0x2003)),
+                  results->model()->index(1, 0).data().toString().startsWith(QChar(0x2003)),
               QStringLiteral("note index lists and indents every heading"));
         input->setText(QStringLiteral("details"));
         QApplication::processEvents();
-        check(results->count() == 2 &&
+        check(results->model()->rowCount() == 2 &&
                   counter->text() == QStringLiteral("1 / 2"),
               QStringLiteral("note index filters duplicate heading rows"));
         QApplication::sendEvent(input, &down);
@@ -182,10 +189,10 @@ int main(int argc, char **argv) {
 
         popup.showBrokenLinks({});
         QApplication::processEvents();
-        check(results->count() == 1 &&
-                  results->item(0)->text() ==
+        check(results->model()->rowCount() == 1 &&
+                  results->model()->index(0, 0).data().toString() ==
                       QStringLiteral("No broken links found") &&
-                  results->item(0)->flags() == Qt::NoItemFlags,
+                  results->model()->index(0, 0).flags() == Qt::NoItemFlags,
               QStringLiteral("an issue-free vault shows a non-actionable state"));
     }
 

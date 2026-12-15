@@ -677,7 +677,20 @@ MarkdownEditor::MarkdownEditor(QWidget *parent) : QTextEdit(parent) {
             [this](int position, int charsRemoved, int charsAdded) {
                 if (m_readMode || m_applyingVisualBlockFormats)
                     return;
-                Q_UNUSED(charsRemoved);
+                // A definition can appear across the edge of a paste or a
+                // deletion that joins two lines. Inspect the resulting blocks.
+                if (!m_mayHaveImageDefinitions) {
+                    for (auto block = m_sourceDocument->findBlock(position);
+                         block.isValid() && block.position() <= position + charsAdded;
+                         block = block.next()) {
+                        if (block.text().contains(QStringLiteral("]:"))) {
+                            m_mayHaveImageDefinitions = true;
+                            break;
+                        }
+                    }
+                }
+                if (position < m_pendingVisualFormatEnd)
+                    m_pendingVisualFormatEnd += qMax(0, charsAdded - charsRemoved);
                 scheduleVisualBlockFormats(position, qMax(1, charsAdded));
             });
 
@@ -904,7 +917,8 @@ void MarkdownEditor::scheduleVisualBlockFormats(int position, int charsChanged,
         if (pendingStart >= 0) {
             QTextDocument *const formattedDocument = document();
             const bool wasModified = formattedDocument->isModified();
-            const bool referencesChanged = updateImageReferences();
+            const bool referencesChanged =
+                m_mayHaveImageDefinitions && updateImageReferences();
             if (referencesChanged)
                 applyVisualBlockFormats();
             else
@@ -919,8 +933,11 @@ void MarkdownEditor::scheduleVisualBlockFormats(int position, int charsChanged,
 bool MarkdownEditor::updateImageReferences() {
     if (!m_sourceDocument)
         return false;
-    const MarkdownImage::References references =
-        MarkdownImage::collectReferences(m_sourceDocument->toPlainText());
+    const QString source = m_sourceDocument->toPlainText();
+    // A marker inside a comment or a fence can become active after an edit
+    // elsewhere. Retain the conservative full parse for those documents.
+    m_mayHaveImageDefinitions = source.contains(QStringLiteral("]:"));
+    const MarkdownImage::References references = MarkdownImage::collectReferences(source);
     if (references == m_imageReferences)
         return false;
     m_imageReferences = references;
@@ -981,21 +998,13 @@ void MarkdownEditor::applyVisualBlockFormats(int position, int charsChanged) {
 
     static const QRegularExpression fenceRe(
         QStringLiteral("^\\s*(```|~~~)"));
-    bool inFence = false;
-    QString fence;
-    for (QTextBlock block = document()->firstBlock();
-         block.isValid() && block != first; block = block.next()) {
-        const auto match = fenceRe.match(block.text());
-        if (!match.hasMatch())
-            continue;
-        if (!inFence) {
-            inFence = true;
-            fence = match.captured(1);
-        } else if (match.captured(1) == fence) {
-            inFence = false;
-            fence.clear();
-        }
-    }
+    // Resume from the preceding paragraph. A change to a fence propagates
+    // beyond the edited range until the cached state matches again.
+    QString fence = first.previous().isValid()
+        ? first.previous().blockFormat().property(MarkdownStyle::OpenFenceProperty).toString()
+        : QString();
+    bool inFence = !fence.isEmpty();
+    bool reachedEnd = false;
 
     m_applyingVisualBlockFormats = true;
     QTextCursor formatCursor = textCursor();
@@ -1214,7 +1223,9 @@ void MarkdownEditor::applyVisualBlockFormats(int position, int charsChanged) {
                 : format.hasProperty(MarkdownStyle::ListDepthProperty) ||
                       format.hasProperty(
                           MarkdownStyle::ListParentBlockProperty);
-        const bool changed = !qFuzzyCompare(format.leftMargin() + 1.0,
+        const bool fenceChanged =
+            format.property(MarkdownStyle::OpenFenceProperty).toString() != fence;
+        const bool changed = fenceChanged || !qFuzzyCompare(format.leftMargin() + 1.0,
                                             leftMargin + 1.0) ||
                              !qFuzzyCompare(format.textIndent() + 1.0,
                                             textIndent + 1.0) ||
@@ -1246,6 +1257,10 @@ void MarkdownEditor::applyVisualBlockFormats(int position, int charsChanged) {
                 formatCursor.joinPreviousEditBlock();
                 formatEditOpen = true;
             }
+            if (inFence)
+                format.setProperty(MarkdownStyle::OpenFenceProperty, fence);
+            else
+                format.clearProperty(MarkdownStyle::OpenFenceProperty);
             format.setLeftMargin(leftMargin);
             format.setTextIndent(textIndent);
             format.setRightMargin(rightMargin);
@@ -1278,7 +1293,8 @@ void MarkdownEditor::applyVisualBlockFormats(int position, int charsChanged) {
             formatCursor.setPosition(block.position());
             formatCursor.setBlockFormat(format);
         }
-        if (block == last)
+        reachedEnd |= block == last;
+        if (reachedEnd && !fenceChanged)
             break;
     }
     if (formatEditOpen)

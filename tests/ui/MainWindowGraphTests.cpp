@@ -27,7 +27,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QListView>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -37,6 +37,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
@@ -328,7 +329,7 @@ void testStartupIndexChanges() {
   auto *create = window.findChild<QAction *>("newNoteAction");
   auto *search = window.findChild<QAction *>("searchVaultAction");
   auto *input = window.findChild<QLineEdit *>("searchInput");
-  auto *results = window.findChild<QListWidget *>("searchResults");
+  auto *results = window.findChild<QListView *>("searchResults");
   if (!editor || !title || !save || !create || !search || !input || !results ||
       title->text() != "Home") {
     check(false, QStringLiteral("startup fixture opens with its controls"));
@@ -344,12 +345,75 @@ void testStartupIndexChanges() {
   editor->linkClicked("Other");
   window.show();
   search->trigger();
-  check(waitUntil([&] {
-          input->clear();
-          input->setText("startupmarker");
-          return results->count() == 3;
-        }),
+  input->setText("startupmarker");
+  check(waitUntil([&] { return results->model()->rowCount() == 3; }),
         QStringLiteral("startup search retains saved and newly created notes"));
+}
+
+void testDirectoryUpdates() {
+  QTemporaryDir root;
+  if (!root.isValid()) {
+    check(false, QStringLiteral("temporary watcher vault exists"));
+    return;
+  }
+  QSettings settings;
+  settings.clear();
+  settings.setValue("lastVault", root.path());
+  VaultSettings::setValue(root.path(), "lastNote", "Home.md");
+  const QString home = root.filePath("Home.md");
+  const QString other = root.filePath("sub/Other.md");
+  check(QDir(root.path()).mkdir("sub") && writeFile(home, "Home body") &&
+            writeFile(other, "Original"), QStringLiteral("create watcher fixtures"));
+  MainWindow window;
+  window.show();
+  auto *tree = window.findChild<QTreeView *>("noteTree");
+  auto *editor = window.findChild<MarkdownEditor *>("editor");
+  auto *save = window.findChild<QAction *>("saveAction");
+  auto *search = window.findChild<QAction *>("searchVaultAction");
+  auto *popup = window.findChild<SearchPopup *>();
+  auto *input = window.findChild<QLineEdit *>("searchInput");
+  auto *results = window.findChild<QListView *>("searchResults");
+  if (!tree || !editor || !save || !search || !popup || !input || !results) {
+    check(false, QStringLiteral("watcher fixture has a tree and search"));
+    return;
+  }
+
+  int resets = 0;
+  QObject::connect(tree->model(), &QAbstractItemModel::modelReset, &window,
+                   [&] { ++resets; });
+  editor->moveCursor(QTextCursor::End);
+  editor->insertPlainText(" saved");
+  save->trigger();
+  QSaveFile external(other);
+  check(external.open(QIODevice::WriteOnly) && external.write("newwatchword") == 12 &&
+            external.commit(), QStringLiteral("replace a note in another watched folder"));
+  search->trigger();
+  input->setText("newwatchword");
+  check(waitUntil([&] { return results->model()->rowCount() == 1; }) &&
+            results->model()->index(0, 0).data(Qt::UserRole).toString() == other &&
+            readBytes(home) == "Home body saved" && resets == 0,
+        QStringLiteral("content updates refresh search without a tree reset"));
+  check(writeFile(home, "newwatchword in the open note") &&
+            waitUntil([&] { return results->model()->rowCount() == 2; }) &&
+            editor->toPlainText() == "newwatchword in the open note" && resets == 0,
+        QStringLiteral("in-place changes to the open file refresh an active query"));
+  popup->hide();
+
+  editor->insertPlainText(" again");
+  save->trigger();
+  const QString added = root.filePath("Added.md");
+  check(writeFile(added, "External") &&
+            waitUntil([&] { return topLevelTreeLabels(tree).contains("Added"); }) &&
+            tree->currentIndex().data().toString() == "Home",
+        QStringLiteral("an external addition beside an autosave is never skipped"));
+  check(QFile::rename(added, root.filePath("Moved.md")) &&
+            waitUntil([&] {
+              const auto labels = topLevelTreeLabels(tree);
+              return labels.contains("Moved") && !labels.contains("Added");
+            }), QStringLiteral("renaming a sibling with unchanged entry count is detected"));
+  check(QFile::remove(root.filePath("Moved.md")) &&
+            waitUntil([&] { return !topLevelTreeLabels(tree).contains("Moved"); }),
+        QStringLiteral("external deletion removes its tree row"));
 }
 
 void testDuplicateRename() {
@@ -1222,20 +1286,20 @@ void testVaultSwitcherModifiedOrder() {
     if (switchAction)
       switchAction->trigger();
 
-    auto *results = popup ? popup->findChild<QListWidget *>(
+    auto *results = popup ? popup->findChild<QListView *>(
                                 QStringLiteral("searchResults"))
                           : nullptr;
     check(waitUntil([popup, results] {
             return popup && popup->isVisible() && results &&
-                   results->count() == 3;
+                   results->model()->rowCount() == 3;
           }),
           QStringLiteral("vault switcher lists sibling vaults"));
-    check(results && results->count() == 3 &&
-              results->item(0)->text() ==
+    check(results && results->model()->rowCount() == 3 &&
+              results->model()->index(0, 0).data().toString() ==
                          QStringLiteral("Alpha Vault") &&
-              results->item(1)->text() ==
+              results->model()->index(1, 0).data().toString() ==
                   QStringLiteral("Charlie Vault") &&
-              results->item(2)->text() == QStringLiteral("Bravo Vault"),
+              results->model()->index(2, 0).data().toString() == QStringLiteral("Bravo Vault"),
           QStringLiteral("vault switcher orders by the vault folders' own "
                          "timestamps without scanning nested files"));
     window.close();
@@ -1355,7 +1419,7 @@ void testSearchPreview() {
     auto *popup = window.findChild<SearchPopup *>();
     auto *input = window.findChild<QLineEdit *>(QStringLiteral("searchInput"));
     auto *results =
-        window.findChild<QListWidget *>(QStringLiteral("searchResults"));
+        window.findChild<QListView *>(QStringLiteral("searchResults"));
     auto *back = window.findChild<QAction *>(QStringLiteral("backAction"));
     check(waitUntil([&] {
             return editor && title && title->text() == QStringLiteral("Alpha");
@@ -1374,20 +1438,17 @@ void testSearchPreview() {
     const ReadScrollPosition scroll = editor->captureReadScrollPosition();
     const bool backBefore = back->isEnabled();
     search->trigger();
-    check(waitUntil([&] {
-            input->clear();
-            input->setText(QStringLiteral("needle"));
-            return results->count() == 6;
-          }),
+    input->setText(QStringLiteral("needle"));
+    check(waitUntil([&] { return results->model()->rowCount() == 6; }),
           QStringLiteral("global search lists all occurrences across notes"));
-    check(results->currentRow() == -1 &&
+    check(results->currentIndex().row() == -1 &&
               title->text() == QStringLiteral("Alpha") &&
               editor->sourceTextCursor().position() == originalPosition,
           QStringLiteral(
               "typing alone does not select a result or move the editor"));
     sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
     QApplication::processEvents();
-    check(results->currentRow() == 0 && input->hasFocus() &&
+    check(results->currentIndex().row() == 0 && input->hasFocus() &&
               editor->sourceTextCursor().selectedText() ==
                   QStringLiteral("needle"),
           QStringLiteral("arrow preview selects the exact occurrence and "
@@ -1420,7 +1481,7 @@ void testSearchPreview() {
       window.grab().save(qaDir + (readMode
                                       ? QStringLiteral("/global-read.png")
                                       : QStringLiteral("/global-edit.png")));
-    while (results->currentRow() < results->count() - 1 &&
+    while (results->currentIndex().row() < results->model()->rowCount() - 1 &&
            title->text() != QStringLiteral("Beta"))
       sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
     check(title->text() == QStringLiteral("Beta") && popup->isVisible(),
@@ -1453,16 +1514,18 @@ void testSearchPreview() {
               .arg(backBefore));
     search->trigger();
     input->setText(QStringLiteral("needle"));
+    check(waitUntil([&] { return results->model()->rowCount() == 6; }),
+          QStringLiteral("reopening search publishes all matches"));
     do {
       sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
-    } while (results->currentRow() < results->count() - 1 &&
+    } while (results->currentIndex().row() < results->model()->rowCount() - 1 &&
              title->text() != QStringLiteral("Beta"));
-    while (results->currentRow() < results->count() - 1)
+    while (results->currentIndex().row() < results->model()->rowCount() - 1)
       sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
     check(editor->sourceTextCursor().selectedText() ==
                   QStringLiteral("needle") &&
               editor->sourceTextCursor().selectionStart() ==
-                  results->currentItem()->data(Qt::UserRole + 1).toInt(),
+                  results->currentIndex().data(Qt::UserRole + 1).toInt(),
           QStringLiteral("previews distinguish repeated occurrences inside a "
                          "rendered code block"));
     QApplication::processEvents();
@@ -1532,6 +1595,8 @@ void testSearchPreview() {
       search->trigger();
       input->setText(QStringLiteral("needle"));
       sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+      check(waitUntil([&] { return pages->currentWidget() != graph; }),
+            QStringLiteral("pending arrow opens the first preview from the graph"));
       sendKey(input, QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
       QApplication::processEvents();
       check(pages->currentWidget() == graph &&
@@ -1551,6 +1616,8 @@ void testSearchPreview() {
         search->trigger();
         input->setText(QStringLiteral("needle"));
         sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+        check(waitUntil([&] { return results->currentIndex().isValid(); }),
+              QStringLiteral("preview opens over the pending draft"));
         sendKey(input, QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::processEvents();
         check(title->text().isEmpty() &&
@@ -1562,7 +1629,8 @@ void testSearchPreview() {
         input->setText(QStringLiteral("needle"));
         sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
         sendKey(input, QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-        check(title->text().isEmpty() && editor->toPlainText() == "Unsaved draft body",
+        check(waitUntil([&] { return !popup->isVisible(); }) &&
+                  title->text().isEmpty() && editor->toPlainText() == "Unsaved draft body",
               QStringLiteral("accepting search cannot discard an unnamed draft"));
       }
     }
@@ -1665,11 +1733,11 @@ void testReadModeNavigationState() {
     auto *indexInput =
         popup->findChild<QLineEdit *>(QStringLiteral("searchInput"));
     auto *indexResults =
-        popup->findChild<QListWidget *>(QStringLiteral("searchResults"));
+        popup->findChild<QListView *>(QStringLiteral("searchResults"));
     check(waitUntil([popup] { return popup->isVisible(); }) && indexTitle &&
               indexInput && indexResults &&
               indexTitle->text() == QStringLiteral("Note index") &&
-              indexResults->count() == 3,
+              indexResults->model()->rowCount() == 3,
           QStringLiteral("i opens the current note's complete heading index"));
     if (indexInput) {
       indexInput->setText(QStringLiteral("End section"));
@@ -2743,6 +2811,8 @@ void testNonModalDialogsAndUpdateProgress() {
 }
 } // namespace
 
+int benchmarkWindow(int notes);
+
 int main(int argc, char **argv) {
   QTemporaryDir settingsDir;
   QTemporaryDir applicationData;
@@ -2757,9 +2827,13 @@ int main(int argc, char **argv) {
                      settingsDir.path());
   AppTheme::apply(app, AppTheme::Id::Dark);
 
+  if (app.arguments().contains("--benchmark-window"))
+    return benchmarkWindow(app.arguments().value(2, "2500").toInt());
+
   testSaveConflict(false);
   testSaveConflict(true);
   testStartupIndexChanges();
+  testDirectoryUpdates();
   testDuplicateRename();
   testSaveRecovery(false);
   testSaveRecovery(true);

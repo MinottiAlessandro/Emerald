@@ -402,6 +402,7 @@ private:
     QString m_imageBasePath;     // current note folder for relative image links
     QString m_imageRootPath;     // vault boundary for local image previews
     MarkdownImage::References m_imageReferences;
+    bool m_mayHaveImageDefinitions = false;
     mutable QHash<QString, QSize> m_imageSizeCache;
     mutable QStringList m_imageSizeCacheOrder;
     QTimer *m_quickJumpTimer = nullptr;

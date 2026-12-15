@@ -136,9 +136,9 @@ private:
     // never clobber the user's buffer. Driven by onFileChanged and the rescan.
     void syncOpenNoteFromDisk(bool discard = false);
     void watchCurrent();
-    // A vault folder changed on disk (a note added, removed, or renamed by
-    // another program). Coalesced via m_rescanTimer, then rescan + refreshTree.
+    // Coalesce bursts and compare only affected folders off the UI thread.
     void onVaultDirChanged(const QString &path);
+    void checkVaultDirectories();
     // Rescan the vault listing and update the search index only for notes whose
     // path/title changed since the previous listing.
     void rescanVaultIncremental(bool preserveExpansion = true);
@@ -282,7 +282,10 @@ private:
     int m_reloadRetries = 0;
     bool m_recovering = false;
     QTimer *m_saveTimer = nullptr;
-    QTimer *m_rescanTimer = nullptr; // coalesces vault-folder change bursts
+    QTimer *m_rescanTimer = nullptr;
+    QSet<QString> m_vaultDirectories;
+    QSet<QString> m_changedDirectories;
+    bool m_directoryCheckRunning = false;
     QTimer *m_reloadTimer = nullptr; // coalesces open-note file-change bursts
     QThread *m_indexThread = nullptr; // builds the startup search index off the UI thread
     QMenu *m_gearMenu = nullptr;

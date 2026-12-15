@@ -151,6 +151,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] **Find in note** (`Ctrl+F`) highlights all matches at once, with a slightly lighter current match, in both Edit and Read Mode (including code blocks). Enter and Shift+Enter step through matches and update `current / total`; clearing the query or closing Find removes the highlights. The configured font and text size stay unchanged throughout. The input has no inner border.
 - [ ] **Search vault** (`Ctrl+Shift+F`) lists every occurrence, including repeated matches on one line and more than 30 results, ranked across notes with source line numbers. Exact phrases rank above separated terms and word prefixes. Comments remain excluded.
 - [ ] Global search starts with `0 / total` and no selected result. Typing never moves the editor; the first arrow selects a result, and further arrows preview each exact occurrence just above the floating popup, including in other notes and inside tall code blocks. Resizing keeps the match visible, and typing focus stays in search. The input has no inner border.
+- [ ] Type a common prefix, immediately change the query and press Down. The preview must match the latest query. Press Esc during search and open Quick Open. Late results must not replace the new list.
 - [ ] Enter keeps the previewed note and match. Esc restores the note, selection, and scroll position where search began in Edit and Read Mode. Temporary previews do not fill Back/Forward history. Opening another search utility cancels the preview.
 
 ## 9a. Graph View
@@ -264,6 +265,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] **Delete** a note's file externally — it vanishes from the tree. ◆
 - [ ] **Rename** a note's file externally — the tree shows the new name. ◆
 - [ ] Create a note inside a **new sub-folder** externally — both the folder and note appear (subfolders are watched too). ◆
+- [ ] While autosave runs, create a sibling note and replace a note in another watched folder. The tree keeps its selection and both changes appear in search. Verify that consecutive saves alone leave expanded folders and the scroll position intact.
 - [ ] An externally-added note is immediately **searchable** (`Ctrl+Shift+F`) — the index rebuilds on the change. ◆
 - [ ] Adding/removing files externally **keeps the open note selected** and expanded folders open. ◆
 - [ ] **Edit the OPEN note in another editor and save** — Emerald reloads the new content in place (no blank, no stale text), without needing to switch notes. ◆
