@@ -1,10 +1,9 @@
 #include "Vault.h"
 
 #include "MarkdownComment.h"
+#include "MarkdownText.h"
 #include "MarkdownWikiLinkScanner.h"
-#include "MascotSeed.h"
 #include "Perf.h"
-#include "WikiLink.h"
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -12,6 +11,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QTemporaryFile>
 #include <algorithm>
 
@@ -43,7 +43,7 @@ void Vault::scan() {
     m_folders.sort(Qt::CaseInsensitive);
 }
 
-QString Vault::read(const QString &path, QString *error) const {
+QString Vault::read(const QString &path, QString *error) {
     if (error)
         error->clear();
     QFile f(path);
@@ -56,9 +56,9 @@ QString Vault::read(const QString &path, QString *error) const {
             *error = f.errorString();
         return {};
     }
-    QString content = QString::fromUtf8(bytes);
-    content.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    content.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    QString content;
+    if (!MarkdownText::decode(bytes, content, error))
+        return {};
     return content;
 }
 
@@ -98,23 +98,6 @@ bool Vault::writeNewFile(const QString &path, const QByteArray &bytes,
     }
     file.setAutoRemove(false);
     return true;
-}
-
-QStringList Vault::clearMascots(QStringList *failedPaths) const {
-    if (failedPaths)
-        failedPaths->clear();
-    QStringList changed;
-    for (const Note &note : m_notes) {
-        const QString content = read(note.path);
-        const QString cleared = MascotSeed::strip(content);
-        if (cleared == content)
-            continue;
-        if (write(note.path, cleared))
-            changed.append(note.path);
-        else if (failedPaths)
-            failedPaths->append(note.path);
-    }
-    return changed;
 }
 
 QString Vault::resolveExistingFileWithinRoot(const QString &relativePath) const {
@@ -181,32 +164,25 @@ bool Vault::isValidTitle(const QString &title) {
 QString Vault::replaceLinkTargets(const QString &content,
                                   const QString &oldTitle,
                                   const QString &newTitle) {
+    if (oldTitle.isEmpty() || !content.contains(QStringLiteral("[[")))
+        return content;
     QString result;
     int last = 0;
-    const QList<MarkdownComment::Range> commentRanges =
-        MarkdownComment::ranges(content);
-    auto it = WikiLink::pattern().globalMatch(content);
-    while (it.hasNext()) {
-        const auto m = it.next();
-        if (MarkdownComment::overlaps(commentRanges, m.capturedStart(),
-                                      m.capturedEnd()))
+    for (const auto &link : MarkdownWikiLinkScanner::scan(content)) {
+        if (link.target.compare(oldTitle, Qt::CaseInsensitive) != 0)
             continue;
-        const QString inner = m.captured(1);
-        // The target is the inner text before any #heading or |alias.
-        int cut = inner.size();
-        const int hash = inner.indexOf(QLatin1Char('#'));
-        const int pipe = inner.indexOf(QLatin1Char('|'));
-        if (hash >= 0)
-            cut = qMin(cut, hash);
-        if (pipe >= 0)
-            cut = qMin(cut, pipe);
-        if (inner.left(cut).trimmed().compare(oldTitle, Qt::CaseInsensitive) != 0)
-            continue;
-        result += content.mid(last, m.capturedStart(1) - last);
-        result += newTitle + inner.mid(cut); // keep the |alias / #heading
-        last = m.capturedEnd(1);
+        // The scanner gives original offsets. Copy untouched spans in one
+        // forward pass, preserving whitespace, heading, alias and delimiters.
+        int start = link.position + 2;
+        while (start < link.position + link.length && content.at(start).isSpace())
+            ++start;
+        result += QStringView(content).mid(last, start - last);
+        result += newTitle;
+        last = start + link.target.size();
     }
-    result += content.mid(last);
+    if (!last)
+        return content;
+    result += QStringView(content).mid(last);
     return result;
 }
 
@@ -246,14 +222,30 @@ int Vault::updateLinksTo(const QString &oldTitle, const QString &newTitle) {
 }
 
 QStringList Vault::updateLinksToPaths(const QString &oldTitle,
-                                      const QString &newTitle) {
+                                      const QString &newTitle,
+                                      QStringList *failed,
+                                      const QStringList &retryPaths) {
     QStringList changedPaths;
+    const QSet<QString> retry(retryPaths.cbegin(), retryPaths.cend());
+    if (failed)
+        failed->clear();
     for (const Note &n : m_notes) {
-        const QString content = read(n.path);
-        const QString updated = replaceLinkTargets(content, oldTitle, newTitle);
-        if (updated != content && write(n.path, updated)) {
-            changedPaths << n.path;
+        if (!retry.isEmpty() && !retry.contains(n.path))
+            continue;
+        QString error;
+        const QString content = read(n.path, &error);
+        if (!error.isEmpty()) {
+            if (failed)
+                failed->append(n.path);
+            continue;
         }
+        const QString updated = replaceLinkTargets(content, oldTitle, newTitle);
+        if (updated == content)
+            continue;
+        if (write(n.path, updated))
+            changedPaths << n.path;
+        else if (failed)
+            failed->append(n.path);
     }
     return changedPaths;
 }

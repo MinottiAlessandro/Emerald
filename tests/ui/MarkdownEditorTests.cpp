@@ -8,7 +8,7 @@
 #include "ui/MathRender.h"
 
 #include "core/Perf.h"
-#include "core/MascotSeed.h"
+#include "core/MarkdownComment.h"
 #include "core/SpellChecker.h"
 
 #include <QAbstractItemView>
@@ -979,6 +979,27 @@ int main(int argc, char **argv) {
     check(editor.toPlainText() == paddedCodeSource &&
               !editor.document()->isUndoAvailable(),
           QStringLiteral("code-box padding must preserve source and undo history"));
+
+    {
+        MarkdownEditor incremental;
+        incremental.setPlainText("before\n~~~cpp\none\ntwo\nthree\nfour\n~~~\nafter");
+        const auto body = incremental.document()->findBlockByNumber(5);
+        QTextCursor typing(body);
+        typing.insertText("changed ");
+        QApplication::processEvents();
+        check(body.blockFormat().leftMargin() > 0,
+              QStringLiteral("a partial edit reuses the preceding tilde fence"));
+        QTextCursor opening(incremental.document()->findBlockByNumber(1));
+        opening.deleteChar();
+        QApplication::processEvents();
+        check(qFuzzyIsNull(body.blockFormat().leftMargin()),
+              QStringLiteral("deleting an opening fence updates later blocks"));
+        opening.insertText("~");
+        QApplication::processEvents();
+        check(body.blockFormat().leftMargin() > 0 &&
+                  qFuzzyIsNull(incremental.document()->lastBlock().blockFormat().leftMargin()),
+              QStringLiteral("restoring a fence propagates through the closing line"));
+    }
 
     // Click the Edit Mode header through the viewport, including blocks whose
     // contents extend beyond the button's hit-test area or the visible page.
@@ -2025,6 +2046,21 @@ int main(int argc, char **argv) {
           QStringLiteral("reference and Obsidian image forms should become "
                          "Edit Mode block previews"));
 
+    editor.setPlainText("![Reference][hero]\n\n[hero]\n: wide.png");
+    editor.moveCursor(QTextCursor::End);
+    QTextCursor join(editor.document()->findBlockByNumber(2));
+    join.movePosition(QTextCursor::EndOfBlock);
+    join.deleteChar();
+    QApplication::processEvents();
+    check(editor.document()->firstBlock().blockFormat().lineHeightType() ==
+              QTextBlockFormat::FixedHeight,
+          QStringLiteral("joining lines introduces the first image definition"));
+    join.deleteChar();
+    QApplication::processEvents();
+    check(editor.document()->firstBlock().blockFormat().lineHeightType() !=
+              QTextBlockFormat::FixedHeight,
+          QStringLiteral("removing the final definition clears its preview"));
+
     // Covers remain rendered while typing adjacent prose, but reveal their
     // source when entered or selected. Verify actual pixels and text geometry,
     // not just the highlighter's reservation metadata.
@@ -2582,14 +2618,14 @@ int main(int argc, char **argv) {
               visibleComment.fontItalic(),
           QStringLiteral("comment styling should remain stable while its "
                          "source is edited"));
-    check(editor.bodyText().contains(QStringLiteral("Visible  tail")) &&
-              !editor.bodyText().contains(QStringLiteral("private inline")) &&
-              !editor.bodyText().contains(QStringLiteral("private heading")) &&
-              editor.bodyText().contains(
+    check(MarkdownComment::strip(editor.toPlainText()).contains(QStringLiteral("Visible  tail")) &&
+              !MarkdownComment::strip(editor.toPlainText()).contains(QStringLiteral("private inline")) &&
+              !MarkdownComment::strip(editor.toPlainText()).contains(QStringLiteral("private heading")) &&
+              MarkdownComment::strip(editor.toPlainText()).contains(
                   QStringLiteral("`<!-- literal inline code -->`")) &&
-              editor.bodyText().contains(
+              MarkdownComment::strip(editor.toPlainText()).contains(
                   QStringLiteral("<!-- literal fenced code -->")) &&
-              editor.bodyText().contains(
+              MarkdownComment::strip(editor.toPlainText()).contains(
                   QStringLiteral("<!-- literal math -->")),
           QStringLiteral("comment-free body text should retain literal code "
                          "and math examples"));
@@ -2699,13 +2735,6 @@ int main(int argc, char **argv) {
     check(editor.toPlainText() == commentedTable,
           QStringLiteral("leaving a table-shaped comment must not auto-format "
                          "its private source"));
-
-    editor.setPlainText(MascotSeed::line(42) +
-                        QStringLiteral("\nBody <!-- private --> text"));
-    check(editor.mascotSeed() == 42 &&
-              editor.bodyText() == QStringLiteral("Body  text"),
-          QStringLiteral("the mascot header should remain compatible while "
-                         "ordinary comments are generalized"));
 
     // Standard Markdown links retain their link styling while inheriting both
     // explicit ~~strikethrough~~ and a completed task's strike effect.

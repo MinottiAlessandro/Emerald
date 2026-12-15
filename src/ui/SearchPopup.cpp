@@ -1,6 +1,9 @@
 #include "SearchPopup.h"
 
+#include "BackgroundTask.h"
 #include "core/SearchIndex.h"
+
+#include <QAbstractListModel>
 
 #include <QApplication>
 #include <QFileInfo>
@@ -9,7 +12,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QListView>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
@@ -19,13 +22,78 @@ constexpr int kPathRole = Qt::UserRole;
 constexpr int kPositionRole = Qt::UserRole + 1;
 constexpr int kLengthRole = Qt::UserRole + 2;
 constexpr int kWidth = 560;
-}
+struct SearchRows {
+    QList<SearchIndex::Result> rows;
+    SearchIndex::Snippets snippets;
+};
+} // namespace
+
+// Full-text rows keep offsets and shared strings. The view requests labels
+// only for the visible range, even when a short prefix has thousands of hits.
+class SearchResultsModel final : public QAbstractListModel {
+public:
+    using QAbstractListModel::QAbstractListModel;
+
+    int rowCount(const QModelIndex &parent = {}) const override {
+        if (parent.isValid())
+            return 0;
+        return m_placeholder.isEmpty() ? m_data.rows.size() : 1;
+    }
+
+    Qt::ItemFlags flags(const QModelIndex &index) const override {
+        return m_placeholder.isEmpty() ? QAbstractListModel::flags(index)
+                                       : Qt::NoItemFlags;
+    }
+
+    QVariant data(const QModelIndex &index, int role) const override {
+        if (!index.isValid() || index.row() >= rowCount())
+            return {};
+        if (!m_placeholder.isEmpty())
+            return role == Qt::DisplayRole ? QVariant(m_placeholder) : QVariant();
+        const auto &hit = m_data.rows.at(index.row());
+        switch (role) {
+        case kPathRole:
+        case Qt::ToolTipRole:
+            return hit.path;
+        case kPositionRole:
+            return hit.position;
+        case kLengthRole:
+            return hit.length;
+        case Qt::DisplayRole:
+            if (!m_fullText)
+                return hit.title;
+            return (hit.line > 0
+                        ? SearchPopup::tr("%1 · Line %2").arg(hit.title).arg(hit.line)
+                        : hit.title) +
+                   QLatin1Char('\n') +
+                   (hit.position < 0 ? SearchPopup::tr("Note title")
+                                     : m_data.snippets.forMatch(hit));
+        default:
+            return {};
+        }
+    }
+
+    void replace(SearchRows data = {}, bool fullText = false,
+                 const QString &placeholder = {}) {
+        beginResetModel();
+        m_data = std::move(data);
+        m_fullText = fullText;
+        m_placeholder = placeholder;
+        endResetModel();
+    }
+
+    int matches() const { return m_data.rows.size(); }
+
+private:
+    SearchRows m_data;
+    QString m_placeholder;
+    bool m_fullText = false;
+};
 
 SearchPopup::SearchPopup(const SearchIndex *index, QWidget *parent)
     : QFrame(parent), m_index(index) {
     setObjectName(QStringLiteral("searchPopup"));
     setFrameShape(QFrame::StyledPanel);
-    hide();
 
     auto *header = new QWidget(this);
     header->setObjectName(QStringLiteral("searchPopupHeader"));
@@ -50,7 +118,10 @@ SearchPopup::SearchPopup(const SearchIndex *index, QWidget *parent)
     m_input->setPlaceholderText(tr("Search notes…"));
     m_input->setClearButtonEnabled(true);
 
-    m_results = new QListWidget(this);
+    m_model = new SearchResultsModel(this);
+    m_results = new QListView(this);
+    m_results->setModel(m_model);
+    m_results->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_results->setObjectName(QStringLiteral("searchResults"));
     m_results->setUniformItemSizes(true);
     m_results->setLayoutMode(QListView::Batched);
@@ -64,25 +135,28 @@ SearchPopup::SearchPopup(const SearchIndex *index, QWidget *parent)
     col->addWidget(m_input);
     col->addWidget(m_results);
 
+    m_searchTimer = new QTimer(this);
+    m_searchTimer->setSingleShot(true);
+    m_searchTimer->setInterval(40);
+    connect(m_searchTimer, &QTimer::timeout, this, &SearchPopup::startSearch);
     connect(m_input, &QLineEdit::textChanged, this, &SearchPopup::refresh);
-    connect(m_results, &QListWidget::currentRowChanged, this, [this] {
+    connect(m_results->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, [this](const QModelIndex &current) {
         updateMatchCounter();
-        const auto *item = m_results->currentItem();
-        if (m_searchSessionActive && item &&
-            !item->data(kPathRole).toString().isEmpty()) {
-            emit previewRequested(item->data(kPathRole).toString(),
-                                  item->data(kPositionRole).toInt(),
-                                  item->data(kLengthRole).toInt());
+        if (m_searchSessionActive && current.isValid()) {
+            emit previewRequested(current.data(kPathRole).toString(),
+                                  current.data(kPositionRole).toInt(),
+                                  current.data(kLengthRole).toInt());
             m_input->setFocus();
         }
     });
-    connect(m_results, &QListWidget::itemClicked, this,
-            [this](QListWidgetItem *) { accept(); });
+    connect(m_results, &QListView::clicked, this, &SearchPopup::accept);
 
     // The input keeps focus while typing, so route its navigation keys to us.
     m_input->installEventFilter(this);
     if (parent)
         parent->installEventFilter(this);
+    hide(); // hideEvent needs the timer and model above
 }
 
 void SearchPopup::setModeTitle(const QString &title) {
@@ -111,7 +185,7 @@ void SearchPopup::showCentered(bool titlesOnly) {
     m_input->setPlaceholderText(titlesOnly ? tr("Go to note…")
                                            : tr("Search notes…"));
     m_input->clear();
-    m_results->clear();
+    m_model->replace();
     updateMatchCounter();
     reposition();
     show();
@@ -215,7 +289,7 @@ void SearchPopup::reposition() {
                             3 * m_previewViewport->fontMetrics().height() + 12);
     }
     move((p->width() - width()) / 2, top);
-    if (m_searchSessionActive && m_results->currentRow() >= 0)
+    if (m_searchSessionActive && m_results->currentIndex().row() >= 0)
         emit previewGeometryChanged();
 }
 
@@ -228,153 +302,122 @@ void SearchPopup::updateMatchCounter() {
     m_matchCounter->setVisible(showCounter);
     if (!showCounter)
         return;
-    const int total = m_results && m_results->count() > 0 &&
-                              (m_results->item(0)->flags() & Qt::ItemIsEnabled)
-                          ? m_results->count()
-                          : 0;
-    const int current = total > 0 && m_results->currentRow() >= 0
-                            ? m_results->currentRow() + 1
-                            : 0;
+    const int total = m_model->matches();
+    const int current = total > 0 ? m_results->currentIndex().row() + 1 : 0;
     m_matchCounter->setText(tr("%1 / %2").arg(current).arg(total));
 }
 
+void SearchPopup::selectRow(int row) {
+    if (m_model->matches() > 0)
+        m_results->setCurrentIndex(m_model->index(
+            qBound(0, row, m_model->matches() - 1), 0));
+}
+
 void SearchPopup::refresh(const QString &text) {
-    m_results->clear();
+    ++m_queryGeneration;
+    m_searchTimer->stop();
+    m_pendingRow = -1;
+    m_pendingAccept = false;
+    const QString needle = text.trimmed();
+    SearchRows data;
+    QString placeholder;
     if (m_headingMode) {
-        const QString needle = text.trimmed();
         for (const HeadingItem &heading : std::as_const(m_headingItems)) {
-            if (!needle.isEmpty() &&
-                !heading.text.contains(needle, Qt::CaseInsensitive))
+            if (!heading.text.contains(needle, Qt::CaseInsensitive))
                 continue;
             const QString indent(qMax(0, heading.level - 1), QChar(0x2003));
-            auto *item = new QListWidgetItem(indent + heading.text, m_results);
-            item->setData(kPositionRole, heading.position);
+            data.rows.append({{}, indent + heading.text, {}, 0, heading.position});
         }
-        if (m_headingItems.isEmpty()) {
-            auto *empty = new QListWidgetItem(tr("No headings in this note"),
-                                              m_results);
-            empty->setFlags(Qt::NoItemFlags);
-        } else if (m_results->count() == 0) {
-            auto *empty = new QListWidgetItem(tr("No matching headings"),
-                                              m_results);
-            empty->setFlags(Qt::NoItemFlags);
-        } else {
-            m_results->setCurrentRow(0);
-        }
-        adjustSize();
-        reposition();
-        updateMatchCounter();
-        return;
-    }
-    if (m_brokenLinkMode) {
-        const QString needle = text.trimmed();
+        if (data.rows.isEmpty())
+            placeholder = m_headingItems.isEmpty() ? tr("No headings in this note")
+                                                   : tr("No matching headings");
+    } else if (m_brokenLinkMode) {
         for (const BrokenLinkItem &entry : std::as_const(m_brokenLinkItems)) {
-            if (!needle.isEmpty() &&
-                !entry.label.contains(needle, Qt::CaseInsensitive))
-                continue;
-            auto *item = new QListWidgetItem(entry.label, m_results);
-            item->setData(kPathRole, entry.path);
-            item->setData(kPositionRole, entry.position);
-            item->setData(kLengthRole, entry.length);
+            if (entry.label.contains(needle, Qt::CaseInsensitive))
+                data.rows.append({entry.path, entry.label, {}, 0,
+                                  entry.position, entry.length});
         }
-        if (m_brokenLinkItems.isEmpty()) {
-            auto *empty = new QListWidgetItem(tr("No broken links found"),
-                                              m_results);
-            empty->setFlags(Qt::NoItemFlags);
-        } else if (m_results->count() == 0) {
-            auto *empty = new QListWidgetItem(tr("No matching broken links"),
-                                              m_results);
-            empty->setFlags(Qt::NoItemFlags);
-        } else {
-            m_results->setCurrentRow(0);
+        if (data.rows.isEmpty())
+            placeholder = m_brokenLinkItems.isEmpty() ? tr("No broken links found")
+                                                      : tr("No matching broken links");
+    } else if (m_templateMode || m_vaultMode) {
+        const auto &paths = m_templateMode ? m_templateFiles : m_vaultDirs;
+        for (const QString &path : paths) {
+            const QString name = m_templateMode ? QFileInfo(path).completeBaseName()
+                                                : QFileInfo(path).fileName();
+            if (name.contains(needle, Qt::CaseInsensitive))
+                data.rows.append(SearchIndex::Result{path, name, {}});
         }
-        adjustSize();
-        reposition();
-        updateMatchCounter();
-        return;
+    } else if (m_index && !needle.isEmpty()) {
+        if (m_titlesOnly)
+            data.rows = m_index->searchTitles(needle, 30);
+        else if (m_searchSessionActive)
+            m_searchTimer->start();
     }
-    if (m_templateMode) {
-        const QString needle = text.trimmed();
-        for (const QString &file : m_templateFiles) {
-            const QString name = QFileInfo(file).completeBaseName();
-            if (needle.isEmpty() || name.contains(needle, Qt::CaseInsensitive)) {
-                auto *item = new QListWidgetItem(name, m_results);
-                item->setData(kPathRole, file);
-            }
-        }
-        if (m_results->count())
-            m_results->setCurrentRow(0);
-        adjustSize();
-        reposition();
-        updateMatchCounter();
-        return;
-    }
-    if (m_vaultMode) {
-        const QString needle = text.trimmed();
-        for (const QString &dir : m_vaultDirs) {
-            const QString name = QFileInfo(dir).fileName();
-            if (needle.isEmpty() || name.contains(needle, Qt::CaseInsensitive)) {
-                auto *item = new QListWidgetItem(name, m_results);
-                item->setData(kPathRole, dir);
-            }
-        }
-        if (m_results->count())
-            m_results->setCurrentRow(0);
-        adjustSize();
-        reposition();
-        updateMatchCounter();
-        return;
-    }
-    if (!m_index || text.trimmed().isEmpty()) {
-        adjustSize();
-        updateMatchCounter();
-        return;
-    }
-    const QList<SearchIndex::Result> results =
-        m_titlesOnly ? m_index->searchTitles(text, 30)
-                     : m_index->search(text, 0);
-    for (const SearchIndex::Result &r : results) {
-        const QString heading =
-            r.line > 0 ? tr("%1 · Line %2").arg(r.title).arg(r.line) : r.title;
-        const QString label =
-            m_titlesOnly ? heading
-                         : heading + QLatin1Char('\n') +
-                               (r.position < 0 ? tr("Note title") : r.snippet);
-        auto *item = new QListWidgetItem(label, m_results);
-        item->setData(kPathRole, r.path);
-        item->setData(kPositionRole, r.position);
-        item->setData(kLengthRole, r.length);
-        item->setToolTip(r.path);
-    }
-    if (m_titlesOnly && !results.isEmpty())
-        m_results->setCurrentRow(0);
-    adjustSize();
+    m_model->replace(std::move(data), false, placeholder);
+    if (!m_searchSessionActive)
+        selectRow(0);
     reposition();
     updateMatchCounter();
 }
 
+void SearchPopup::indexChanged() {
+    if (m_searchSessionActive && !m_input->text().trimmed().isEmpty())
+        refresh(m_input->text());
+}
+
+void SearchPopup::startSearch() {
+    const QString query = m_input->text().trimmed();
+    if (!m_index || m_searchRunning || !m_searchSessionActive || query.isEmpty())
+        return;
+
+    // One worker per popup at most. Qt containers share storage until the
+    // main thread changes the live index. The worker never touches a widget.
+    m_searchRunning = true;
+    const quint64 generation = m_queryGeneration;
+    runBackgroundTask(this, [index = *m_index, query] {
+        SearchRows data;
+        data.rows = index.search(query, 0, &data.snippets);
+        return data;
+    }, [this, generation](SearchRows data) {
+        m_searchRunning = false;
+        if (generation != m_queryGeneration || !m_searchSessionActive) {
+            if (!m_searchTimer->isActive())
+                startSearch();
+            return;
+        }
+        m_model->replace(std::move(data), true);
+        reposition();
+        updateMatchCounter();
+        if (m_pendingRow >= 0)
+            selectRow(m_pendingRow);
+        if (m_pendingAccept)
+            accept();
+    });
+}
+
 void SearchPopup::accept() {
-    QListWidgetItem *item = m_results->currentItem();
-    if (!item)
+    const QModelIndex item = m_results->currentIndex();
+    if (!item.isValid() || !(item.flags() & Qt::ItemIsEnabled))
         return;
     if (m_headingMode) {
-        const int position = item->data(kPositionRole).toInt();
+        const int position = item.data(kPositionRole).toInt();
         if (position >= 0) {
             emit headingRequested(position);
             hide();
         }
         return;
     }
-    const QString path = item->data(kPathRole).toString();
+    const QString path = item.data(kPathRole).toString();
     if (path.isEmpty())
         return;
     if (m_searchSessionActive) {
         m_searchSessionActive = false;
-        emit matchAccepted(path, item->data(kPositionRole).toInt(),
-                           item->data(kLengthRole).toInt());
+        emit matchAccepted(path, item.data(kPositionRole).toInt(),
+                           item.data(kLengthRole).toInt());
     } else if (m_brokenLinkMode)
-        emit brokenLinkRequested(path, item->data(kPositionRole).toInt(),
-                                 item->data(kLengthRole).toInt());
+        emit brokenLinkRequested(path, item.data(kPositionRole).toInt(),
+                                 item.data(kLengthRole).toInt());
     else if (m_vaultMode)
         emit openVaultRequested(path);
     else if (m_templateMode)
@@ -403,15 +446,24 @@ bool SearchPopup::eventFilter(QObject *watched, QEvent *event) {
         auto *ke = static_cast<QKeyEvent *>(event);
         switch (ke->key()) {
         case Qt::Key_Down:
-            m_results->setCurrentRow(
-                qMin(m_results->currentRow() + 1, m_results->count() - 1));
+        case Qt::Key_Up: {
+            const int step = ke->key() == Qt::Key_Down ? 1 : -1;
+            if (m_searchSessionActive && (m_searchTimer->isActive() || m_searchRunning)) {
+                // A quick arrow press applies to the new query, never old rows.
+                m_pendingRow = qMax(0, m_pendingRow + step);
+                m_searchTimer->stop();
+                startSearch();
+            } else {
+                selectRow(m_results->currentIndex().row() + step);
+            }
             return true;
-        case Qt::Key_Up:
-            m_results->setCurrentRow(qMax(m_results->currentRow() - 1, 0));
-            return true;
+        }
         case Qt::Key_Return:
         case Qt::Key_Enter:
-            accept();
+            if (m_searchSessionActive && m_searchRunning && m_pendingRow >= 0)
+                m_pendingAccept = true;
+            else
+                accept();
             return true;
         case Qt::Key_Escape:
             hide();
@@ -432,26 +484,17 @@ void SearchPopup::keyPressEvent(QKeyEvent *event) {
 }
 
 void SearchPopup::hideEvent(QHideEvent *event) {
+    ++m_queryGeneration;
+    m_searchTimer->stop();
     if (m_searchSessionActive) {
         m_searchSessionActive = false;
         emit searchCancelled();
     }
-    if (m_results && !m_titlesOnly && !m_vaultMode && !m_templateMode &&
-        !m_brokenLinkMode && !m_headingMode)
-        m_results->clear();
-    if (m_brokenLinkMode) {
-        // A report can contain many occurrences. Keep it only for the lifetime
-        // of the visible utility instead of turning it into a second vault-wide
-        // cache beside SearchIndex.
-        m_brokenLinkMode = false;
-        m_brokenLinkItems.clear();
-        m_results->clear();
-    }
-    if (m_headingMode) {
-        m_headingMode = false;
-        m_headingItems.clear();
-        m_results->clear();
-    }
+    m_model->replace();
+    m_headingMode = false;
+    m_headingItems.clear();
+    m_brokenLinkMode = false;
+    m_brokenLinkItems.clear();
     const QPointer<QWidget> previousFocus = m_previousFocus;
     m_previousFocus.clear();
     QTimer::singleShot(0, this, [this, previousFocus] {

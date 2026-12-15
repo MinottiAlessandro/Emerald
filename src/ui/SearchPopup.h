@@ -7,7 +7,9 @@
 
 class QLineEdit;
 class QLabel;
-class QListWidget;
+class QListView;
+class QTimer;
+class SearchResultsModel;
 class QHideEvent;
 class SearchIndex;
 
@@ -37,6 +39,7 @@ public:
     void showCentered(bool titlesOnly = false);
     // Leave visible note text above the floating full-text search popup.
     void setPreviewViewport(QWidget *viewport);
+    void indexChanged();
 
     // A quick vault switcher: show the given vault folders (full paths) in the
     // caller's order, filter by name, and emit openVaultRequested() for a pick.
@@ -75,6 +78,8 @@ private:
     void setModeTitle(const QString &title);
     void updateMatchCounter();
     void refresh(const QString &text);
+    void startSearch();
+    void selectRow(int row);
     void accept();      // open the highlighted result
     void reposition();  // keep centred over the parent
 
@@ -82,7 +87,13 @@ private:
     QLabel *m_title = nullptr;
     QLabel *m_matchCounter = nullptr;
     QLineEdit *m_input = nullptr;
-    QListWidget *m_results = nullptr;
+    QListView *m_results = nullptr;
+    SearchResultsModel *m_model = nullptr;
+    QTimer *m_searchTimer = nullptr;
+    quint64 m_queryGeneration = 0;
+    bool m_searchRunning = false;
+    int m_pendingRow = -1;
+    bool m_pendingAccept = false;
     bool m_titlesOnly = false;
     bool m_searchSessionActive = false;
     bool m_vaultMode = false;     // listing vault folders instead of notes

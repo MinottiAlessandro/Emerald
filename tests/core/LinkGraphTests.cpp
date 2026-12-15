@@ -1,3 +1,4 @@
+#include "core/GraphLayoutTree.h"
 #include "core/LinkGraphIndex.h"
 #include "core/MarkdownComment.h"
 #include "core/MarkdownWikiLinkScanner.h"
@@ -16,6 +17,27 @@ void check(bool condition, const QString &message) {
     return;
   QTextStream(stderr) << "FAIL: " << message << '\n';
   ++failures;
+}
+
+void testSparseQuads() {
+  using namespace GraphLayoutTree;
+  for (int sign : {-1, 1}) {
+    const QVector<QPointF> points{{20.0 * sign, -20.0}, {-20.0 * sign, 20.0},
+                                  {20.0 * sign, 20.0}, {20.0 * sign, 20.0}};
+    QVector<Quad> tree{{{}, {}, 80}};
+    for (int i = 0; i < points.size(); ++i) {
+      insertBody(tree, 0, i, points);
+      qreal mass = 0;
+      for (int child : tree.first().children)
+        if (child >= 0)
+          mass += tree.at(child).mass;
+      check(i == 0 ? tree.first().isLeaf()
+                   : !tree.first().isLeaf() && tree.first().body == -1 &&
+                         mass == i + 1,
+            QStringLiteral("sparse and coincident bodies keep all child mass"));
+    }
+    check(tree.size() < 50, QStringLiteral("coincident points respect depth limit"));
+  }
 }
 
 int nodeForTitle(const LinkGraphIndex::Snapshot &graph, const QString &title,
@@ -186,6 +208,7 @@ int main(int argc, char **argv) {
   testSemanticScanner();
   testHeadingOutline();
   testGraphIndex();
+  testSparseQuads();
   if (failures == 0)
     QTextStream(stdout) << "All link-graph tests passed.\n";
   return failures == 0 ? 0 : 1;

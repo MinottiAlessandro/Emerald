@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="168" height="38" viewBox="0 0 168 38" role="img" aria-labelledby="title">
-  <title id="title">Made with AI</title>
-  <rect x="0.5" y="0.5" width="167" height="37" rx="18.5" fill="#103528" stroke="#38bc84"/>
-  <g fill="#68efb2">
-    <path d="M21 8C22.5 16 24 18 32 20C24 21.5 22.5 23 21 31C19.5 23 18 21.5 10 20C18 18 19.5 16 21 8Z"/>
-    <path d="M31 6Q31.5 10.5 36 11Q31.5 11.5 31 16Q30.5 11.5 26 11Q30.5 10.5 31 6Z"/>
-  </g>
-  <text x="98" y="25" text-anchor="middle" fill="#f1fff8" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="bold">Made with AI</text>
-</svg>

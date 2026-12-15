@@ -7,7 +7,6 @@
 #include "MathRender.h"
 #include "core/MarkdownComment.h"
 #include "core/MarkdownImage.h"
-#include "core/MascotSeed.h"
 #include "core/SpellChecker.h"
 #include "core/WikiLink.h"
 #include <QFont>
@@ -94,10 +93,6 @@ MarkdownHighlighter::MarkdownHighlighter(QTextDocument *document)
 
     m_taskDone.setFontStrikeOut(true);
 
-    // A recognised mascot seed line: italic + the accent green so editing it
-    // (after revealing it with Up) reads clearly as "this seed is understood".
-    m_mascot.setFontItalic(true);
-
     // Comments remain editable source in Edit Mode, but use a subdued italic
     // so they read as author annotations rather than rendered note content.
     m_comment.setFontItalic(true);
@@ -137,7 +132,6 @@ void MarkdownHighlighter::applyTheme() {
     m_listMarker.setForeground(AppTheme::color(QColor("#2bbf74")));
     m_taskDone.setForeground(AppTheme::color(QColor("#4f7565")));
     m_marker.setForeground(AppTheme::color(QColor("#4f7565")));
-    m_mascot.setForeground(AppTheme::color(QColor("#2bbf74")));
     m_comment.setForeground(AppTheme::color(QColor("#5e7d6d")));
     m_math.setForeground(AppTheme::color(QColor("#6fcfc0")));
     m_image.setForeground(AppTheme::color(QColor("#7ee0b0")));
@@ -321,7 +315,7 @@ QTextCharFormat MarkdownHighlighter::conceal() const {
     f.setFontPointSize(0.5);             // shrink the glyphs
     // Collapse each glyph's advance to ~1% of its width. At 0.5pt alone the
     // residual advance was negligible for short markers but accumulated into a
-    // visible gap before a long hidden run — e.g. the "[[Hand drawn mascots|"
+    // visible gap before a long hidden run — e.g. the "[[Hand drawn illustrations|"
     // target preceding a wiki link's alias, or a long "](url)" tail. (A 0%
     // spacing is treated as "unset" and ignored, so use 1%.)
     f.setFontLetterSpacingType(QFont::PercentageSpacing);
@@ -1093,15 +1087,11 @@ void MarkdownHighlighter::highlightBlock(const QString &sourceText) {
 
     const MarkdownComment::LineAnalysis comment =
         MarkdownComment::analyzeLine(sourceText, continuingComment);
-    const bool mascotLine =
-        bn == 0 && MascotSeed::fromLine(sourceText) != 0;
     auto finish = [&](int ordinaryState) {
         setCurrentBlockState(comment.continuesComment ? StateComment
                                                       : ordinaryState);
-        const QTextCharFormat visibleComment =
-            mascotLine ? m_mascot : m_comment;
         for (const MarkdownComment::Range &range : comment.ranges)
-            setFormat(range.start, range.end - range.start, visibleComment);
+            setFormat(range.start, range.end - range.start, m_comment);
     };
     // Mask comment bytes before all structural and inline parsing. Positions do
     // not move, so formats and source editing remain exact; the final overlay

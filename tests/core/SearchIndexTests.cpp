@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     SearchIndex index;
     const QString source =
-        QStringLiteral("<!-- mascot: 123 -->\n<!-- needle hidden -->\n"
+        QStringLiteral("<!-- private: 123 -->\n<!-- needle hidden -->\n"
                        "café 😀 needle and needle\nneedles\nneedle");
     index.updateNote(QStringLiteral("/Alpha.md"), QStringLiteral("Alpha"),
                      source);
@@ -30,6 +30,17 @@ int main(int argc, char **argv) {
     check(results.size() == 5,
           QStringLiteral("every occurrence, including repeated matches on one "
                          "line, is returned"));
+    SearchIndex::Snippets snippets;
+    const auto lazy = index.search("needle", 0, &snippets);
+    check(lazy.size() == results.size(), QStringLiteral("deferred search keeps every hit"));
+    for (int i = 0; i < qMin(lazy.size(), results.size()); ++i) {
+        const auto &hit = lazy.at(i);
+        const auto &full = results.at(i);
+        check(hit.snippet.isEmpty() && hit.score == full.score &&
+                  hit.position == full.position && hit.path == full.path &&
+                  snippets.forMatch(hit) == full.snippet,
+              QStringLiteral("lazy snippets preserve masking, ordering and offsets"));
+    }
     int alphaCount = 0;
     for (const auto &result : results) {
         if (result.path == QStringLiteral("/Alpha.md")) {
@@ -50,7 +61,7 @@ int main(int argc, char **argv) {
                          "without grouping"));
     check(index.search(QStringLiteral("hidden"), 0).isEmpty() &&
               index.search(QStringLiteral("123"), 0).isEmpty(),
-          QStringLiteral("comments and mascot metadata are not indexed"));
+          QStringLiteral("comments and private metadata are not indexed"));
     check(index.search(QStringLiteral("needle"), 2).size() == 2,
           QStringLiteral("bounded callers can still request the best results"));
 
@@ -66,6 +77,9 @@ int main(int argc, char **argv) {
           QStringLiteral("exact phrases rank above separated query terms"));
 
     index.clear();
+    if (!lazy.isEmpty() && !results.isEmpty())
+        check(snippets.forMatch(lazy.first()) == results.first().snippet,
+              QStringLiteral("published snippets survive replacement of the live index"));
     index.updateNote(QStringLiteral("/Large.md"), QStringLiteral("Large"),
                      QStringLiteral("match\n").repeated(100));
     check(

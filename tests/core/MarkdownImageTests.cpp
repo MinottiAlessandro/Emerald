@@ -69,6 +69,10 @@ void testReferences() {
         "[shortcut]: images/shortcut.png\n"
         "  'On the next line'\n");
     QSet<int> definitionLines;
+    definitionLines.insert(5);
+    check(MarkdownImage::collectReferences("ordinary text", &definitionLines).isEmpty()
+              && definitionLines.isEmpty(),
+          QStringLiteral("the fast path clears previously collected definition rows"));
     const auto references =
         MarkdownImage::collectReferences(source, &definitionLines);
     check(references.size() == 3 && definitionLines == QSet<int>({3, 4, 5, 6}),

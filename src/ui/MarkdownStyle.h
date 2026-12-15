@@ -32,4 +32,6 @@ inline constexpr int CalloutDepthProperty = QTextFormat::UserProperty + 521;
 inline constexpr int CalloutTitleProperty = QTextFormat::UserProperty + 522;
 inline constexpr int ListDepthProperty = QTextFormat::UserProperty + 523;
 inline constexpr int ListParentBlockProperty = QTextFormat::UserProperty + 524;
+// Fence delimiter still open after formatting an Edit Mode paragraph.
+inline constexpr int OpenFenceProperty = QTextFormat::UserProperty + 525;
 } // namespace MarkdownStyle

@@ -131,7 +131,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] Inline comments leave the surrounding sentence joined naturally, and a `<!--` / `-->` block spanning several rows leaves no visible rows or gaps in Read Mode.
 - [ ] Comment text is absent from vault search, spelling suggestions, Graph View, Quick Jump, Broken Links, and link rewrites after renaming a note. ◆
 - [ ] `<!-- literal -->` inside inline code, fenced code, inline math, or display math remains literal rather than becoming a comment. ◆
-- [ ] A note containing only comments is treated as empty; the first-line `<!-- mascot: … -->` metadata continues to hide/reveal and generate the same mascot as before.
+- [ ] A note containing only comments is treated as empty.
 
 ## 8. Links & navigation
 - [ ] `[[Note]]` renders, click jumps to the target.
@@ -149,8 +149,9 @@ move the caret back onto the line, confirm the raw markers reappear.
 
 ## 9. Search
 - [ ] **Find in note** (`Ctrl+F`) highlights all matches at once, with a slightly lighter current match, in both Edit and Read Mode (including code blocks). Enter and Shift+Enter step through matches and update `current / total`; clearing the query or closing Find removes the highlights. The configured font and text size stay unchanged throughout. The input has no inner border.
-- [ ] **Search vault** (`Ctrl+Shift+F`) lists every occurrence, including repeated matches on one line and more than 30 results, ranked across notes with source line numbers. Exact phrases rank above separated terms and word prefixes. Comments and mascot headers remain excluded.
+- [ ] **Search vault** (`Ctrl+Shift+F`) lists every occurrence, including repeated matches on one line and more than 30 results, ranked across notes with source line numbers. Exact phrases rank above separated terms and word prefixes. Comments remain excluded.
 - [ ] Global search starts with `0 / total` and no selected result. Typing never moves the editor; the first arrow selects a result, and further arrows preview each exact occurrence just above the floating popup, including in other notes and inside tall code blocks. Resizing keeps the match visible, and typing focus stays in search. The input has no inner border.
+- [ ] Type a common prefix, immediately change the query and press Down. The preview must match the latest query. Press Esc during search and open Quick Open. Late results must not replace the new list.
 - [ ] Enter keeps the previewed note and match. Esc restores the note, selection, and scroll position where search began in Edit and Read Mode. Temporary previews do not fill Back/Forward history. Opening another search utility cancels the preview.
 
 ## 9a. Graph View
@@ -176,24 +177,10 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] Placeholders fill on insert: `{{date}}`, `{{time}}`, `{{title}}`.
 - [ ] Formatted placeholders work: `{{date:YYYY/MM/DD}}`, `{{time:HH:mm:ss}}`.
 
-## 11. Mascots
-- [ ] A note past the char threshold (if auto-gen enabled in **Settings → Mascot**) grows a corner mascot.
-- [ ] **Generate** (`Ctrl+M`) / **Delete** (`Ctrl+Shift+M`) mascot from the gear menu. ◆
-- [ ] `Ctrl+M` is disabled with no note open, and re-rolls the creature on an open note. ◆
-- [ ] `Ctrl+Shift+M` is disabled until the note has a mascot, then removes it (clears the seed line). ◆
-- [ ] With auto-generation on (**Settings → Mascot**), deleting a note's mascot (`Ctrl+Shift+M`) stops it from auto-regenerating for that note even as you keep typing; a manual **Generate** (`Ctrl+M`) resumes auto-gen. ◆
-- [ ] **Settings → Mascot → Clear all mascots…** asks for confirmation, removes mascot seed lines from every note in the vault without changing their bodies, refreshes the open note/gallery, and turns automatic generation off. ◆
-- [ ] Hover gives a gentle blink/bob.
-- [ ] Clicking a mascot **or pressing `Ctrl+G`** opens the vault-wide gallery; clicking a creature jumps to its note. ◆
-- [ ] Press **↑** at the top of a note reveals the hidden seed line (`<!-- mascot: … -->`); editing/deleting it updates the creature.
-- [ ] The seed line is invisible in a plain Markdown viewer (it's an HTML comment).
-- [ ] **Use Image Mascots** (gear menu): with images in the mascots `images/` folder, a note with a mascot shows one of them as a rounded tile (in the corner and the gallery); the same note always maps to the same image. ◆
-- [ ] Toggling **Use Image Mascots** off restores the procedural creature; with it on but the `images/` folder empty, mascots fall back to the procedural creature. ◆
-
-## 12. Editor appearance & settings
+## 11. Editor appearance & settings
 - [ ] **Settings** (`Ctrl+,`) opens the dialog. ★
 - [ ] Move the pointer outside Settings and every other Emerald dialog tested
-      here (confirmations, name prompts, gallery, spelling/theme editors,
+      here (confirmations, name prompts, spelling/theme editors,
       file/color pickers, What's New, and update dialogs). The pointer remains
       free and no dialog creates a desktop-level confinement/grab.
 - [ ] Settings dialog shows shortcut labels next to actions where applicable. ★
@@ -240,18 +227,18 @@ move the caret back onto the line, confirm the raw markers reappear.
       at least one Linux setup and macOS if available. ◆
 - [ ] Start a smooth wheel movement, then click in the note or drag the scrollbar.
       The animation stops immediately and does not pull the page away afterward.
-- [ ] While Read Mode is on, typing, title edits, templates, images, mascots,
+- [ ] While Read Mode is on, typing, title edits, templates, images,
       new/renamed/moved/deleted notes and folders, and clicking a missing
       `[[link]]` cannot change the vault. `Ctrl+Shift+H` highlights and task
       checkbox toggles are the deliberate exceptions and autosave; links,
       search, folding, selection/copy, and externally updated notes continue to
       work. ◆
 - [ ] **Font size** `Ctrl++` / `Ctrl+-` / `Ctrl+0` (up / down / reset).
-- [ ] **Toggle sidebar** (`Ctrl+\` or the gear menu) collapses the left pane fully and restores it; clicking the splitter handle does the same. ◆
+- [ ] **Toggle sidebar** (`Ctrl+\`) collapses the left pane fully and restores it; clicking the splitter handle does the same. ◆
 - [ ] Heading sizes scale with the body font.
 - [ ] Dark theme renders correctly (embedded QSS).
 
-## 13. Folding
+## 12. Folding
 - [ ] Fold control on a heading collapses everything down to the next same/higher heading.
 - [ ] Fold control on a list parent collapses its indented child tree without
       hiding the parent's next sibling; its state survives switching between
@@ -259,7 +246,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] Fold control on a fenced code block collapses it.
 - [ ] Editing visible trailing blank lines below a folded section doesn't pull more text into the fold.
 
-## 14. Persistence & external edits
+## 13. Persistence & external edits
 - [ ] Edits autosave (debounced) — re-open the note, changes are there.
 - [ ] **Save now** (`Ctrl+S`).
 - [ ] In a disposable vault, make a note read-only, edit it and wait for autosave.
@@ -278,16 +265,22 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] **Delete** a note's file externally — it vanishes from the tree. ◆
 - [ ] **Rename** a note's file externally — the tree shows the new name. ◆
 - [ ] Create a note inside a **new sub-folder** externally — both the folder and note appear (subfolders are watched too). ◆
+- [ ] While autosave runs, create a sibling note and replace a note in another watched folder. The tree keeps its selection and both changes appear in search. Verify that consecutive saves alone leave expanded folders and the scroll position intact.
 - [ ] An externally-added note is immediately **searchable** (`Ctrl+Shift+F`) — the index rebuilds on the change. ◆
 - [ ] Adding/removing files externally **keeps the open note selected** and expanded folders open. ◆
 - [ ] **Edit the OPEN note in another editor and save** — Emerald reloads the new content in place (no blank, no stale text), without needing to switch notes. ◆
   - [ ] Works for an **atomic-save** editor (VS Code, gedit, Kate — write temp + rename). ◆
   - [ ] Works for a **backup-rename** editor (Vim default — moves the file aside, writes a fresh one). ◆
   - [ ] Works for an **in-place** editor (truncate + rewrite). ◆
-- [ ] If you have **unsaved local edits** in Emerald and the file also changes on disk, Emerald keeps your version and warns ("Changed on disk — saving will keep your version") rather than overwriting. ◆
+- [ ] With unsaved edits, change the file on disk in both vault and standalone windows. Wait past autosave, press Save and attempt to close. Both versions survive. Test **Keep My Version**, **Save a Copy…** and **Load from Disk…** separately. ◆
+- [ ] Replace the file with incomplete UTF-8, then finish the character. The editor keeps its text until a valid read succeeds.
+- [ ] Confirm Trash immediately after typing in the selected note or a note in a selected folder. Restore it and check the last edit. A failed save must cancel the move.
+- [ ] Rename a note with self-links, aliases, headings, inline code and fenced code. Block writes to one referring file and verify that **Retry** only updates failed files.
+- [ ] During startup indexing, edit, rename, move and delete notes. Verify search results and graph links after the worker finishes.
+- [ ] Move a note and its parent folder between folders with different images of the same name. The preview should match reopening the note.
 - [ ] If the open note is **deleted** externally, Emerald notes it ("removed on disk") and doesn't silently recreate an empty file. ◆
 
-## 15. Updates
+## 14. Updates
 - [ ] **Settings → Updates → Release channel** defaults to **Stable**, persists
       after restarting, and offers **Stable** and **Development**.
 - [ ] On startup, Emerald checks the selected release channel once and shows an
@@ -321,7 +314,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] A Linux AppImage respects explicit `QT_QPA_PLATFORM=xcb` and
       `QT_WIDGETS_RHI=1` overrides.
 
-## 16. Keyboard shortcuts — full sweep ★
+## 15. Keyboard shortcuts — full sweep ★
 Verify each fires and that menu items show their shortcut label.
 
 | Action                             | Shortcut                       | OK  |
@@ -355,14 +348,11 @@ Verify each fires and that menu items show their shortcut label.
 | Indent / outdent                   | `Tab` / `Shift+Tab`            | [ ] |
 | Font size up / down / reset        | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | [ ] |
 | Toggle sidebar                     | `Ctrl+\`                       | [ ] |
-| Mascot gallery                     | `Ctrl+G`                       | [ ] |
-| Generate mascot                    | `Ctrl+M`                       | [ ] |
-| Delete mascot                      | `Ctrl+Shift+M`                 | [ ] |
 | Quit                               | `Ctrl+Q`                       | [ ] |
 
 > On macOS use **⌘** where **Ctrl** is listed.
 
-## 17. Platform-specific launch
+## 16. Platform-specific launch
 - [ ] **Linux x86-64**: `chmod +x Emerald-x86_64.AppImage` then run.
 - [ ] **Linux ARM64**: runs on a glibc ≥ 2.39 system.
 - [ ] **Linux AppImage process name**: launch the package, including from a path containing spaces and with a Markdown file argument. Confirm the process is named `emerald` in the system monitor (`ps -p <pid> -o comm=`), the requested file opens, and the bundled Qt plugins still load.
@@ -370,14 +360,13 @@ Verify each fires and that menu items show their shortcut label.
 - [ ] **Windows**: install `Emerald-win64-setup.exe`; Emerald appears under **Open with** and Default Apps for `.md`/`.markdown`. The portable ZIP still runs without registration.
 - [ ] Each package runs with no separate Qt install (bundled runtime).
 
-## 18. Standalone Markdown files
+## 17. Standalone Markdown files
 - [ ] With a vault open, double-click a Markdown file elsewhere. It opens in a separate Emerald window without replacing the vault window.
 - [ ] Right-click an `.md` and choose **Open with → Emerald**. Test `.markdown` too.
 - [ ] Run `emerald /absolute/path/to/file.md`; the requested file opens instead of the last vault.
 - [ ] The standalone sidebar contains only that file. Neighboring notes never appear in Quick Open, search, graph, or wiki-link completion.
 - [ ] Edit and save a UTF-8 CRLF file (and one with a UTF-8 BOM); its original newline/BOM convention is preserved.
 - [ ] Rename from the title field. Only the open file moves, retaining its `.md` or `.markdown` suffix.
-- [ ] Relative images already referenced by the document render. Insert Image, pasted-image attachment creation, templates, global search, graphs, new/delete note, and mascot management are disabled.
+- [ ] Relative images already referenced by the document render. Insert Image, pasted-image attachment creation, templates, global search, graphs, and note creation/deletion are disabled.
 - [ ] Change the file in another editor; Emerald reloads it when clean and preserves/warns about local edits when dirty.
 - [ ] Close the standalone window and relaunch Emerald normally; the last closed vault still opens.
-- [ ] **Linux AppImage:** choose **Integrate with Linux Desktop…**, then confirm Emerald appears in the application menu and Markdown **Open with** list.

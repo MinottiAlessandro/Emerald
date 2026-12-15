@@ -1,7 +1,7 @@
 # Security fuzzing
 
 The `emerald_fuzz_core` harness sends untrusted note text through Emerald's
-wiki-link, filename, mascot-header, and external-URL parsers under libFuzzer,
+wiki-link, filename, Markdown comment, and external-URL parsers under libFuzzer,
 AddressSanitizer, and UndefinedBehaviorSanitizer.
 
 Build and run it locally with Clang:

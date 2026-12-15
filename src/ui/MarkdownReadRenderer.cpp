@@ -8,7 +8,6 @@
 #include "core/ContentSecurity.h"
 #include "core/MarkdownComment.h"
 #include "core/MarkdownImage.h"
-#include "core/MascotSeed.h"
 #include "core/WikiLink.h"
 
 #include <QFontMetricsF>
@@ -1011,8 +1010,6 @@ void MarkdownReadRenderer::render(QTextDocument *target, const QString &source,
         const int lineStart = lineStarts.at(sourceBlock);
         int sourceEndBlock = sourceBlock;
 
-        if (sourceBlock == 0 && MascotSeed::fromLine(sourceLine) != 0)
-            continue;
         // Reference definitions are source metadata. They resolve image
         // occurrences throughout the note but do not become visible Read Mode
         // paragraphs themselves.

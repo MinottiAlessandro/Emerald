@@ -1,4 +1,3 @@
-#include "core/MascotSeed.h"
 #include "core/Perf.h"
 #include "core/Vault.h"
 
@@ -38,7 +37,6 @@ void testBrokenLinkScan() {
         "[[Missing#Section|Shown]]\n"
         "[[Empty|Blank alias]]\n"
         "[[Whitespace]]\n"
-        "[[Mascot only]]\n"
         "[[Comment only]]\n"
         "[[Filled]] and [[fIlLeD#Heading]]\n"
         "<!-- [[Commented missing]] -->\n"
@@ -55,20 +53,17 @@ void testBrokenLinkScan() {
     check(writeFile(temp.filePath(QStringLiteral("Whitespace.md")),
                     QStringLiteral("  \n\t\n")),
           QStringLiteral("write whitespace target"));
-    check(writeFile(temp.filePath(QStringLiteral("Mascot only.md")),
-                    MascotSeed::line(42) + QStringLiteral("\n  \n")),
-          QStringLiteral("write mascot-only target"));
     check(writeFile(temp.filePath(QStringLiteral("Comment only.md")),
                     QStringLiteral("<!-- private note text -->\n")),
           QStringLiteral("write comment-only target"));
     check(writeFile(temp.filePath(QStringLiteral("Filled.md")),
-                    MascotSeed::line(7) + QStringLiteral("\nActual body\n")),
+                    QStringLiteral("<!-- private -->\nActual body\n")),
           QStringLiteral("write populated target"));
 
     Vault vault(temp.path());
     vault.scan();
     const QVector<Vault::BrokenLink> issues = vault.brokenLinks();
-    check(issues.size() == 5,
+    check(issues.size() == 4,
           QStringLiteral("only missing and empty semantic links are reported"));
 
     QHash<QString, Vault::BrokenLink> byTarget;
@@ -82,7 +77,6 @@ void testBrokenLinkScan() {
           QStringLiteral("missing target has missing-note state"));
     for (const QString &target : {QStringLiteral("Empty"),
                                   QStringLiteral("Whitespace"),
-                                  QStringLiteral("Mascot only"),
                                   QStringLiteral("Comment only")}) {
         check(byTarget.contains(target), target + QStringLiteral(" is reported"));
         check(byTarget.value(target).state ==
@@ -106,6 +100,12 @@ void testBrokenLinkScan() {
                   "[[New title]] <!-- [[Old title|private]] --> [[Other]]"),
           QStringLiteral("renaming a note should not rewrite links inside "
                          "comments"));
+    const QString code = QStringLiteral(
+        "`[[Old]]`\n```md\n[[Old]]\n```\n~~~\n[[Old]]\n~~~\n<!-- [[Old]] -->\n");
+    check(Vault::replaceLinkTargets(
+              code + "[[Old#Title|see here]] [[old]] [[#Local]]", "Old", "New") ==
+              code + "[[New#Title|see here]] [[New]] [[#Local]]",
+          QStringLiteral("rename changes only semantic links and keeps aliases and headings"));
 
     for (const Vault::BrokenLink &issue : issues) {
         const QString raw = source.mid(issue.sourcePosition, issue.sourceLength);
@@ -119,41 +119,41 @@ void testBrokenLinkScan() {
     }
 }
 
-void testClearMascots() {
-    QTemporaryDir temp;
-    check(temp.isValid(), QStringLiteral("mascot-clear temp vault exists"));
-    if (!temp.isValid())
+void testRenameRetry() {
+    QTemporaryDir root;
+    if (!root.isValid()) {
+        check(false, QStringLiteral("temporary rename vault exists"));
         return;
-
-    const QString first = temp.filePath(QStringLiteral("First.md"));
-    const QString second = temp.filePath(QStringLiteral("Second.md"));
-    const QString plain = temp.filePath(QStringLiteral("Plain.md"));
-    check(writeFile(first, MascotSeed::line(41) + QStringLiteral("\nBody\n")) &&
-              writeFile(second, MascotSeed::line(82, QStringLiteral("owl")) +
-                                    QStringLiteral("\n")) &&
-              writeFile(plain, QStringLiteral("No mascot here\n")),
-          QStringLiteral("mascot-clear fixtures are writable"));
-
-    Vault vault(temp.path());
+    }
+    const QString target = root.filePath("Old.md");
+    const QString ref = root.filePath("Ref.md");
+    check(writeFile(target, "[[ Old #Part | self ]]") && writeFile(ref, "[[Old]]"),
+          QStringLiteral("create a self-link and a backlink"));
+    Vault vault(root.path());
     vault.scan();
-    QStringList failures;
-    const QStringList changed = vault.clearMascots(&failures);
-    check(failures.isEmpty() && changed.size() == 2 &&
-              changed.contains(first) && changed.contains(second),
-          QStringLiteral("clearing mascots reports every changed note"));
-    check(vault.read(first) == QStringLiteral("Body\n") &&
-              vault.read(second).isEmpty() &&
-              vault.read(plain) == QStringLiteral("No mascot here\n"),
-          QStringLiteral("clearing mascots removes only leading seed lines"));
-    check(vault.clearMascots().isEmpty(),
-          QStringLiteral("clearing an already-clean vault is a no-op"));
+    const QString renamed = vault.renameNote(target, "New");
+    check(!renamed.isEmpty() && QFile::remove(ref),
+          QStringLiteral("make one backlink unavailable after scanning"));
+    QStringList failed;
+    const auto changed = vault.updateLinksToPaths("Old", "New", &failed);
+    check(changed == QStringList{renamed} && failed == QStringList{ref} &&
+              Vault::read(renamed) == "[[ New #Part | self ]]",
+          QStringLiteral("report failed paths separately and update self-links"));
+    check(writeFile(renamed, "[[Old]]") && writeFile(ref, "New text [[Old|label]]"),
+          QStringLiteral("edit both notes before retry"));
+    const auto retried = vault.updateLinksToPaths("Old", "New", &failed, failed);
+    check(retried == QStringList{ref} && failed.isEmpty() &&
+              Vault::read(ref) == "New text [[New|label]]" &&
+              Vault::read(renamed) == "[[Old]]",
+          QStringLiteral("retry rereads only previously failed paths"));
 }
+
 } // namespace
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     testBrokenLinkScan();
-    testClearMascots();
+    testRenameRetry();
 
     if (failures == 0)
         QTextStream(stdout) << "All broken-link tests passed.\n";

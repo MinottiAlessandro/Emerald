@@ -10,6 +10,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPoint>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -18,7 +19,6 @@
 class Vault;
 class MarkdownEditor;
 class GraphPage;
-class Mascot;
 class SearchPopup;
 class Updater;
 class QAbstractItemModel;
@@ -48,6 +48,8 @@ public:
                         QWidget *parent = nullptr);
     ~MainWindow() override;
 
+    static bool focusOpenDocument(const QString &path,
+                                  const MainWindow *except = nullptr);
     bool isStandaloneFile() const { return m_standaloneMode; }
     QString standalonePath() const {
         return m_standaloneMode ? m_currentPath : QString();
@@ -91,13 +93,11 @@ private:
     void chooseVault();
     void chooseStandaloneFile();
     bool openStandaloneFile(const QString &path);
-#ifdef Q_OS_LINUX
-    void integrateLinuxDesktop();
-#endif
     void openVaultSwitcher(); // quick picker for sibling vaults (Ctrl+Shift+O)
     void openVault(const QString &path);
     void updateVaultTitle();
     void startIndexRebuild();
+    void trackIndexChange(const QString &path);
     void openGraphView();
     void openLocalGraphView();
     void openInitialNote(); // open Home or the last-edited note on launch
@@ -115,7 +115,12 @@ private:
     void refreshGraphPage();
     // False cancels any action that would replace or close the editor.
     bool saveCurrent();
-    bool trySaveCurrent(QString &error);
+    bool saveWithRecovery(bool keepLocal);
+    bool trySaveCurrent(QString &error, bool keepLocal);
+    bool readCurrentFile(StandaloneFile::Document &disk, QString &error) const;
+    bool checkDiskBeforeSave(bool keepLocal, QString &error, bool &recreate);
+    void showConflict(std::optional<quint64> diskVersion);
+    void clearSaveError();
     void saveRecoveryCopy();
     void discardEdits();
     // Resolve the configured default note folder, falling back to the vault
@@ -123,6 +128,7 @@ private:
     QString defaultNoteDirectory() const;
     void newNote();
     void renameCurrent(const QString &rawTitle);
+    void updateBacklinks(const QString &oldTitle, const QString &newTitle);
     void onLinkClicked(const QString &target);
     void onFileChanged(const QString &path); // external edit on disk
     // Reconcile the open note with disk after an external change: reload when
@@ -130,9 +136,9 @@ private:
     // never clobber the user's buffer. Driven by onFileChanged and the rescan.
     void syncOpenNoteFromDisk(bool discard = false);
     void watchCurrent();
-    // A vault folder changed on disk (a note added, removed, or renamed by
-    // another program). Coalesced via m_rescanTimer, then rescan + refreshTree.
+    // Coalesce bursts and compare only affected folders off the UI thread.
     void onVaultDirChanged(const QString &path);
+    void checkVaultDirectories();
     // Rescan the vault listing and update the search index only for notes whose
     // path/title changed since the previous listing.
     void rescanVaultIncremental(bool preserveExpansion = true);
@@ -183,28 +189,13 @@ private:
     void showShortcutCheatsheet();
     void hideShortcutCheatsheet();
     void positionToast(); // re-center the toast over the editor's bottom edge
-    void positionMascot(); // pin the mascot to the editor's bottom-right corner
-    void refreshMascot();  // sync the corner mascot to the open note's seed
-    void onMascotSeedChanged(quint64 seed); // editor reported a new/edited seed
-    void generateMascot(); // create/replace this note's mascot from its content
-    void deleteMascot();   // remove this note's mascot (clears the header line)
-    bool clearAllMascots(); // remove mascot headers throughout the open vault
-    void openMascotGallery(); // transient grid of every mascot in the vault
-    void maybeAutoGenerateMascot(); // auto-create once past the char threshold
-    void updateMascotActions();     // enable/disable the menu entries
-    // Notes whose mascot the user deleted by hand: auto-generation skips them so
-    // it won't keep recreating one (manual Generate still works and re-enables
-    // it). Kept per note path in QSettings — auto-gen is a local opt-in, so its
-    // suppression is local too.
-    bool autoMascotOff(const QString &path) const;
-    void setAutoMascotOff(const QString &path, bool off);
     void onTreeIndexClicked(const QModelIndex &index);
     void onTreeContextMenu(const QPoint &pos);
     void newNoteIn(const QString &dir);
     void newFolderIn(const QString &dir);
     void deleteEntries(const QStringList &paths);
     void clearStaleSettingsFor(const QString &path, bool isFolder);
-    void reconcileAfterDeletion(); // refresh tree + open a fallback if needed
+    void reconcileAfterDeletion(bool currentGone); // refresh tree + open a fallback if needed
     void moveItems(const QStringList &srcPaths, const QString &destDir);
     void navigateBack();
     void navigateForward();
@@ -260,7 +251,7 @@ private:
     QStackedWidget *m_pageStack = nullptr;
     QWidget *m_notePage = nullptr;
     QWidget *m_centerColumn = nullptr; // width-capped title + body column
-    QWidget *m_centerPane = nullptr;   // editor-side pane; the mascot's parent
+    QWidget *m_centerPane = nullptr;
     QWidget *m_mobileEditorBar = nullptr;
     QToolButton *m_mobileNotesButton = nullptr;
     QToolButton *m_mobileEditorButton = nullptr;
@@ -284,9 +275,17 @@ private:
     Updater *m_updater = nullptr;
     QWidget *m_saveErrorBar = nullptr;
     QLabel *m_saveErrorText = nullptr;
+    QToolButton *m_retrySave = nullptr;
+    QToolButton *m_discardEdits = nullptr;
+    bool m_saveConflict = false;
+    std::optional<quint64> m_conflictVersion; // empty if removed on disk
+    int m_reloadRetries = 0;
     bool m_recovering = false;
     QTimer *m_saveTimer = nullptr;
-    QTimer *m_rescanTimer = nullptr; // coalesces vault-folder change bursts
+    QTimer *m_rescanTimer = nullptr;
+    QSet<QString> m_vaultDirectories;
+    QSet<QString> m_changedDirectories;
+    bool m_directoryCheckRunning = false;
     QTimer *m_reloadTimer = nullptr; // coalesces open-note file-change bursts
     QThread *m_indexThread = nullptr; // builds the startup search index off the UI thread
     QMenu *m_gearMenu = nullptr;
@@ -301,17 +300,13 @@ private:
     QAction *m_insertTemplateAction = nullptr;
     QAction *m_deleteAction = nullptr; // Delete Note (shared by menu + context menu)
     QAction *m_insertImageAction = nullptr;
-    QAction *m_genMascotAction = nullptr;
-    QAction *m_delMascotAction = nullptr;
     QAction *m_findAction = nullptr;
     QAction *m_quickOpenAction = nullptr;
     QAction *m_searchAction = nullptr;
     QAction *m_brokenLinksAction = nullptr;
-    QAction *m_galleryAction = nullptr;
     QToolButton *m_mobileNewButton = nullptr;
     QToolButton *m_mobileSearchButton = nullptr;
 
-    Mascot *m_mascot = nullptr;   // per-note creature in the bottom-right corner
 
     QFileSystemWatcher *m_watcher = nullptr;
     QString m_currentPath;
@@ -331,6 +326,7 @@ private:
     QHash<QString, ReadScrollPosition> m_readScrollPositions;
     QHash<QString, NoteFileMeta> m_noteMeta; // path -> title/size/mtime snapshot
     int m_indexGeneration = 0;
+    QSet<QString> m_pendingIndexChanges;
     int m_editorColumnWidth = 820;
     bool m_editorFullWidth = false;
     QList<int> m_desktopSplitterSizes;
