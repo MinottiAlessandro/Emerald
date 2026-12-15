@@ -11,6 +11,8 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QTemporaryFile>
 #include <algorithm>
 
 Vault::Vault(QString rootPath) : m_root(std::move(rootPath)) {}
@@ -41,27 +43,59 @@ void Vault::scan() {
     m_folders.sort(Qt::CaseInsensitive);
 }
 
-QString Vault::read(const QString &path) const {
+QString Vault::read(const QString &path, QString *error) const {
+    if (error)
+        error->clear();
     QFile f(path);
     // No QIODevice::Text: we normalize end-of-lines ourselves so the in-memory
     // model is always LF, regardless of how the file was written on disk.
-    if (!f.open(QIODevice::ReadOnly))
+    const bool opened = f.open(QIODevice::ReadOnly);
+    const QByteArray bytes = opened ? f.readAll() : QByteArray();
+    if (!opened || f.error() != QFileDevice::NoError) {
+        if (error)
+            *error = f.errorString();
         return {};
-    QString content = QString::fromUtf8(f.readAll());
+    }
+    QString content = QString::fromUtf8(bytes);
     content.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     content.replace(QLatin1Char('\r'), QLatin1Char('\n'));
     return content;
 }
 
-bool Vault::write(const QString &path, const QString &content) const {
-    QFile f(path);
-    // No QIODevice::Text: write raw UTF-8 so newlines stay LF on every platform
-    // (Text mode would translate to CRLF on Windows). Vault files are byte-for-
-    // byte identical across OSes, which keeps git/cloud-synced vaults clean.
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return false;
+bool Vault::write(const QString &path, const QString &content,
+                  QString *error) const {
+    if (error)
+        error->clear();
+    // Keep the original file until the complete UTF-8/LF replacement commits.
+    // Atomic replacement requires a writable directory. Never fall back to
+    // opening the original with Truncate when temporary file creation fails.
+    QSaveFile file(path);
     const QByteArray bytes = content.toUtf8();
-    return f.write(bytes) == bytes.size();
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
+        !file.commit()) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    return true;
+}
+
+bool Vault::writeNewFile(const QString &path, const QByteArray &bytes,
+                         QString *error) {
+    if (error)
+        error->clear();
+    // Unlike QSaveFile::commit(), rename refuses to replace an existing file.
+    // Stage alongside the target so publishing never crosses filesystems.
+    QTemporaryFile file(QFileInfo(path).dir().filePath(
+        QStringLiteral(".emerald-XXXXXX")));
+    if (!file.open() || file.write(bytes) != bytes.size() || !file.flush() ||
+        !file.rename(path)) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    file.setAutoRemove(false);
+    return true;
 }
 
 QStringList Vault::clearMascots(QStringList *failedPaths) const {
@@ -289,7 +323,7 @@ Note Vault::createNote(const QString &title) {
     const QString path = QDir(m_root).filePath(title + QStringLiteral(".md"));
     // The title is shown by the editor's title field, so the body starts empty
     // rather than repeating it as an "# H1".
-    if (!write(path, QString()))
+    if (!writeNewFile(path, {}))
         return {};
 
     Note note{path, title};
@@ -300,16 +334,16 @@ Note Vault::createNote(const QString &title) {
     return note;
 }
 
-Note Vault::createNoteIn(const QString &dir, const QString &title) {
-    if (!isValidTitle(title))
+Note Vault::createNoteIn(const QString &dir, const QString &title,
+                         const QString &content, QString *error) {
+    if (!isValidTitle(title)) {
+        if (error)
+            *error = QStringLiteral("Invalid note title");
         return {};
-
+    }
     const QString folder = dir.isEmpty() ? m_root : dir;
     const QString path = QDir(folder).filePath(title + QStringLiteral(".md"));
-    const QFileInfo existing(path);
-    if (existing.exists() && !existing.isFile())
-        return {};
-    if (!existing.exists() && !write(path, QString()))
+    if (!writeNewFile(path, content.toUtf8(), error))
         return {};
     return Note{path, title};
 }

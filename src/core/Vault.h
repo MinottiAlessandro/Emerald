@@ -30,8 +30,12 @@ public:
     // Sub-folder paths relative to the root (so empty folders are shown too).
     const QStringList &folders() const { return m_folders; }
 
-    QString read(const QString &path) const;
-    bool write(const QString &path, const QString &content) const;
+    QString read(const QString &path, QString *error = nullptr) const;
+    bool write(const QString &path, const QString &content,
+               QString *error = nullptr) const;
+    // Publish a complete new file without replacing a concurrent creation.
+    static bool writeNewFile(const QString &path, const QByteArray &bytes,
+                             QString *error = nullptr);
 
     // Resolve an existing regular file named by a relative vault path. The
     // returned path is canonical and guaranteed to remain beneath the canonical
@@ -49,9 +53,9 @@ public:
     Note createNote(const QString &title);
 
     // Create <title>.md inside an absolute folder within the vault (used by the
-    // folder tree's context menu). Returns the note, the existing one, or an
-    // empty note when the title is unsafe or the file cannot be written.
-    Note createNoteIn(const QString &dir, const QString &title);
+    // folder tree's context menu). Creation fails if the name is already taken.
+    Note createNoteIn(const QString &dir, const QString &title,
+                      const QString &content = {}, QString *error = nullptr);
 
     // Make a sub-folder `name` inside the absolute folder `dir`. Returns true
     // on success (false if it exists or the name is invalid).

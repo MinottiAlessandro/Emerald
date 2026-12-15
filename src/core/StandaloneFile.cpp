@@ -66,6 +66,10 @@ bool load(const QString &path, Document *document, QString *error) {
         return false;
     }
     QByteArray bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+        setError(error, file.errorString());
+        return false;
+    }
     constexpr char utf8Bom[] = {'\xEF', '\xBB', '\xBF'};
     const bool hasBom = bytes.startsWith(QByteArrayView(utf8Bom, 3));
     if (hasBom)
@@ -96,12 +100,7 @@ bool load(const QString &path, Document *document, QString *error) {
     return true;
 }
 
-bool save(const Document &document, const QString &content, QString *error) {
-    if (document.path.isEmpty()) {
-        setError(error, QStringLiteral("The standalone file has no path"));
-        return false;
-    }
-
+QByteArray serialize(const Document &document, const QString &content) {
     QString normalized = content;
     normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
@@ -111,6 +110,16 @@ bool save(const Document &document, const QString &content, QString *error) {
     if (document.utf8Bom)
         bytes.prepend(QByteArray::fromHex("EFBBBF"));
 
+    return bytes;
+}
+
+bool save(const Document &document, const QString &content, QString *error) {
+    if (document.path.isEmpty()) {
+        setError(error, QStringLiteral("The standalone file has no path"));
+        return false;
+    }
+
+    const QByteArray bytes = serialize(document, content);
     const QFileDevice::Permissions permissions = QFile::permissions(document.path);
     QSaveFile file(document.path);
     if (!file.open(QIODevice::WriteOnly)) {

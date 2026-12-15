@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Emerald VERSION 2.3.0 LANGUAGES CXX)
+project(Emerald VERSION 2.3.1 LANGUAGES CXX)
 
 # Native package metadata stays numeric, while development builds may append a
 # SemVer prerelease suffix to the version shown by Emerald and its updater.
@@ -60,6 +60,7 @@ add_library(emerald_hunspell STATIC
   "${_hunspell_dir}/filemgr.cxx"
   "${_hunspell_dir}/hashmgr.cxx"
   "${_hunspell_dir}/hunspell.cxx"
+  "${_hunspell_dir}/hunspelltrace.cxx"
   "${_hunspell_dir}/hunzip.cxx"
   "${_hunspell_dir}/phonet.cxx"
   "${_hunspell_dir}/replist.cxx"
@@ -640,8 +641,7 @@ if(EMERALD_BUILD_CORE_TESTS)
   emerald_enable_sanitizers(emerald_markdown_image_tests)
   add_test(NAME emerald_markdown_image_tests COMMAND emerald_markdown_image_tests)
 
-  add_executable(emerald_broken_links_tests
-    tests/core/BrokenLinksTests.cpp
+  set(emerald_vault_test_sources
     src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/Note.h
@@ -653,6 +653,15 @@ if(EMERALD_BUILD_CORE_TESTS)
     src/core/MarkdownWikiLinkScanner.h
     src/core/MarkdownWikiLinkScanner.cpp
   )
+  add_executable(emerald_vault_save_tests
+    tests/core/VaultSaveTests.cpp ${emerald_vault_test_sources})
+  target_include_directories(emerald_vault_save_tests PRIVATE src)
+  target_link_libraries(emerald_vault_save_tests PRIVATE Qt6::Core)
+  emerald_enable_sanitizers(emerald_vault_save_tests)
+  add_test(NAME emerald_vault_save_tests COMMAND emerald_vault_save_tests)
+
+  add_executable(emerald_broken_links_tests
+    tests/core/BrokenLinksTests.cpp ${emerald_vault_test_sources})
   target_include_directories(emerald_broken_links_tests PRIVATE src)
   target_link_libraries(emerald_broken_links_tests PRIVATE Qt6::Core)
   emerald_enable_sanitizers(emerald_broken_links_tests)

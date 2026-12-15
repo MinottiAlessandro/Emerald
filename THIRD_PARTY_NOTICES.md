@@ -3,15 +3,15 @@
 Emerald itself is licensed under the MIT License. The following independently
 licensed components and data are used by the spell-checking feature.
 
-## Hunspell 1.7.3
+## Hunspell 1.7.6
 
-Emerald builds the vendored, unmodified official Hunspell 1.7.3 sources as a
+Emerald builds the vendored, unmodified official Hunspell 1.7.6 sources as a
 private static library. The corresponding source and license texts are shipped
 in `third_party/hunspell`, making normal builds independent of external hosts.
 
 - Project: https://github.com/hunspell/hunspell
-- Source archive: https://github.com/hunspell/hunspell/archive/refs/tags/v1.7.3.tar.gz
-- Archive SHA-256: `933be3dac6fd55f6e752331a170efb7e33800e40fae1156d8434cc8c85379a1b`
+- Source archive: https://github.com/hunspell/hunspell/archive/refs/tags/v1.7.6.tar.gz
+- Archive SHA-256: `4fa9c52a5337fb0a3e03f3212b6372d0159eac3d1a3e6e938e8897ff3d9c3d0c`
 - License: MPL 1.1 / GPL 2.0 / LGPL 2.1 tri-license, at the recipient's option
 
 Exact machine-readable provenance is in `third_party/hunspell/UPSTREAM.json`.

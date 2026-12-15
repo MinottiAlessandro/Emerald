@@ -105,7 +105,7 @@ private:
     // rebuilds (so a rename/move/new-note doesn't collapse the tree); a fresh
     // vault passes false so it always opens fully collapsed.
     void refreshTree(bool preserveExpansion = true);
-    void openNoteByPath(const QString &path, bool record = true,
+    bool openNoteByPath(const QString &path, bool record = true,
                         bool saveBeforeOpen = true,
                         std::optional<ReadScrollPosition> restorePosition =
                             std::nullopt);
@@ -113,7 +113,11 @@ private:
                        bool saveBeforeOpen = true);
     void showNotePage();
     void refreshGraphPage();
-    void saveCurrent();
+    // False cancels any action that would replace or close the editor.
+    bool saveCurrent();
+    bool trySaveCurrent(QString &error);
+    void saveRecoveryCopy();
+    void discardEdits();
     // Resolve the configured default note folder, falling back to the vault
     // root when no folder is selected or the saved folder no longer exists.
     QString defaultNoteDirectory() const;
@@ -124,7 +128,7 @@ private:
     // Reconcile the open note with disk after an external change: reload when
     // there are no unsaved edits, re-arm the (possibly dropped) file watch, and
     // never clobber the user's buffer. Driven by onFileChanged and the rescan.
-    void syncOpenNoteFromDisk();
+    void syncOpenNoteFromDisk(bool discard = false);
     void watchCurrent();
     // A vault folder changed on disk (a note added, removed, or renamed by
     // another program). Coalesced via m_rescanTimer, then rescan + refreshTree.
@@ -150,6 +154,7 @@ private:
     void previewSearchMatch(const QString &path, int position, int length);
     void positionSearchPreview();
     void finishSearchPreview(bool accept);
+    void restoreSearchOrigin();
     void openQuickOpen();
     void openBrokenLinks();
     void openNoteIndex();
@@ -216,8 +221,7 @@ private:
         }
     };
     void captureCurrentPageState();
-    void openHistoryLocation(const PageLocation &location,
-                             bool saveBeforeOpen = true);
+    void openHistoryLocation(const PageLocation &location);
     void pushHistory(const PageLocation &location);
     // Drop history entries whose file no longer exists (e.g. deleted notes),
     // keeping the index on the current note when it survived.
@@ -236,6 +240,7 @@ private:
         QList<int> folds;
         bool draftModified = false;
         bool previewed = false;
+        bool restorePending = false;
     };
     std::optional<SearchPreview> m_searchPreview;
     // Per-note caret positions, remembered so reopening a note restores the
@@ -277,6 +282,9 @@ private:
     QAbstractItemModel *m_noteTreeModel = nullptr;
     SearchPopup *m_searchPopup = nullptr;
     Updater *m_updater = nullptr;
+    QWidget *m_saveErrorBar = nullptr;
+    QLabel *m_saveErrorText = nullptr;
+    bool m_recovering = false;
     QTimer *m_saveTimer = nullptr;
     QTimer *m_rescanTimer = nullptr; // coalesces vault-folder change bursts
     QTimer *m_reloadTimer = nullptr; // coalesces open-note file-change bursts

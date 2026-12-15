@@ -66,6 +66,14 @@ void setReadTableCollapsed(QTextTable *table, bool collapsed) {
     if (!table)
         return;
     QTextTableFormat format = table->format();
+    // Read tables start with a visible border. Only a fold removes it.
+    const bool alreadyCollapsed = format.border() == 0.0;
+    if (alreadyCollapsed == collapsed)
+        return;
+
+    // Batch the table and cell changes into a single layout pass.
+    QTextCursor batch = table->firstCursorPosition();
+    batch.beginEditBlock();
     format.setBorder(collapsed ? 0.0 : 1.0);
     format.setBorderStyle(collapsed
                               ? QTextFrameFormat::BorderStyle_None
@@ -99,6 +107,7 @@ void setReadTableCollapsed(QTextTable *table, bool collapsed) {
             cell.setFormat(cellFormat);
         }
     }
+    batch.endEditBlock();
 }
 
 MarkdownComment::LineAnalysis commentAnalysisForBlock(
@@ -581,6 +590,10 @@ MarkdownEditor::MarkdownEditor(QWidget *parent) : QTextEdit(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     m_highlighter = new MarkdownHighlighter(document());
+    m_highlighter->setInlineImageSizer([this](const MarkdownImage::Image &image) {
+        return m_readObjectRenderer->intrinsicSize(
+            m_sourceDocument, 0, inlineImageFormat(image));
+    });
     m_spellChecker = new SpellChecker(this);
     m_highlighter->setSpellChecker(m_spellChecker);
 
@@ -818,8 +831,10 @@ void MarkdownEditor::setImagePaths(const QString &basePath,
     // MainWindow updates paths immediately before setPlainText when opening a
     // note; that single source replacement rebuilds Read Mode with the new
     // paths. Avoid parsing the old note once here and the new note again there.
-    if (!m_readMode)
+    if (!m_readMode) {
+        m_highlighter->rehighlight();
         applyImagePreviewFormats();
+    }
     viewport()->update();
 }
 
@@ -1442,6 +1457,17 @@ QSize MarkdownEditor::imageSourceSize(const QString &path) const {
     return size;
 }
 
+QTextCharFormat MarkdownEditor::inlineImageFormat(
+    const MarkdownImage::Image &image) const {
+    const QString path = ContentSecurity::resolveLocalImage(
+        image.target, m_imageBasePath, m_imageRootPath);
+    return MarkdownReadObjectRenderer::imageFormat(
+        font(), path, image.target, image.description, image.title,
+        imageSourceSize(path), viewport()->width(),
+        qBound(qreal(120), viewport()->height() * 0.62, qreal(520)),
+        image.dimensions.width, image.dimensions.height, true);
+}
+
 QSizeF MarkdownEditor::imagePreviewSize(const QTextBlock &block) const {
     const qreal margin = document()->documentMargin();
     const qreal maxWidth =
@@ -1866,14 +1892,16 @@ void MarkdownEditor::setReadMode(bool enabled) {
         // but invisible. Leave its existing highlighter formats alone instead
         // of synchronously re-parsing the entire note before rendering it.
         if (m_highlighter)
-            m_highlighter->setSuspended(true);
+            m_highlighter->suspend();
         rebuildReadDocument();
 
         m_switchingDocuments = true;
         setDocument(m_readDocument);
         scheduleScrollPastEndRangeUpdate();
         m_switchingDocuments = false;
-        reapplyFolds();
+        // A newly rendered document already has all its blocks visible.
+        if (!m_folds.isEmpty())
+            reapplyFolds();
         setReadOnly(true);
         setCursorWidth(0);
         setSourceTextCursor(m_sourceCursor);
@@ -1893,8 +1921,6 @@ void MarkdownEditor::setReadMode(bool enabled) {
         }
         m_readCursorChanged = false;
         m_readMode = false;
-        if (m_highlighter)
-            m_highlighter->setSuspended(false);
         // A source edit can be followed immediately by the mode switch before
         // the queued incremental layout pass runs. Refresh cross-note image
         // definitions now so returning to Edit Mode cannot use a stale target.
@@ -1911,9 +1937,9 @@ void MarkdownEditor::setReadMode(bool enabled) {
         setAccessibleDescription(
             tr("Markdown note editor. Text can be selected and edited."));
 
-        updateActiveHighlight();
         if (m_highlighter)
-            m_highlighter->rehighlight();
+            m_highlighter->resume();
+        updateActiveHighlight();
         applyVisualBlockFormats();
         updateMascotLineState();
         restoreReadScrollPosition(scrollAnchor);
@@ -2083,7 +2109,8 @@ void MarkdownEditor::rebuildReadDocument(qreal scrollRatio) {
         // like an editable/saveable note.
         m_readDocument->setModified(false);
         delete oldReadDocument;
-        reapplyFolds();
+        if (!m_folds.isEmpty())
+            reapplyFolds();
     }
     m_switchingDocuments = wasSwitching;
     m_sourceCursor = sourceCursor;
@@ -4651,14 +4678,19 @@ void MarkdownEditor::reapplyFolds() {
                                  }),
                   m_folds.end());
 
-    for (QTextBlock b = document()->firstBlock(); b.isValid(); b = b.next())
-        if (!b.isVisible())
+    bool restoredBlocks = false;
+    for (QTextBlock b = document()->firstBlock(); b.isValid(); b = b.next()) {
+        if (!b.isVisible()) {
             b.setVisible(true);
+            restoredBlocks = true;
+        }
+    }
 
     struct ReadTableRange {
         QTextTable *table = nullptr;
         int firstSource = std::numeric_limits<int>::max();
         int lastSource = -1;
+        bool collapsed = false;
     };
     QList<ReadTableRange> readTables;
     QHash<QTextTable *, int> readTableIndexes;
@@ -4681,8 +4713,6 @@ void MarkdownEditor::reapplyFolds() {
             range.firstSource = qMin(range.firstSource, sourceBlock);
             range.lastSource = qMax(range.lastSource, sourceBlock);
         }
-        for (const ReadTableRange &table : std::as_const(readTables))
-            setReadTableCollapsed(table.table, false);
     }
 
     for (const Fold &f : m_folds) {
@@ -4711,15 +4741,18 @@ void MarkdownEditor::reapplyFolds() {
                 if (sourceBlock >= firstSource && sourceBlock <= lastSource)
                     b.setVisible(false);
             }
-            for (const ReadTableRange &table : std::as_const(readTables)) {
+            for (ReadTableRange &table : readTables) {
                 if (table.firstSource >= firstSource &&
                     table.lastSource <= lastSource)
-                    setReadTableCollapsed(table.table, true);
+                    table.collapsed = true;
             }
         }
     }
+    for (const ReadTableRange &table : std::as_const(readTables))
+        setReadTableCollapsed(table.table, table.collapsed);
 
-    document()->markContentsDirty(0, document()->characterCount());
+    if (restoredBlocks || !m_folds.isEmpty())
+        document()->markContentsDirty(0, document()->characterCount());
     m_applyingFolds = false;
     viewport()->update();
 }
@@ -5096,6 +5129,8 @@ void MarkdownEditor::resizeEvent(QResizeEvent *event) {
     scheduleScrollPastEndRangeUpdate();
     if (!m_readMode) {
         applyImagePreviewFormats(); // source media rows depend on viewport width
+        // Inline image reservations also depend on the available column width.
+        m_highlighter->refreshImageBlocks();
     } else if (!m_readResizeQueued) {
         m_readResizeQueued = true;
         QTimer::singleShot(0, this, [this] {
@@ -5472,6 +5507,44 @@ void MarkdownEditor::paintEvent(QPaintEvent *event) {
             imgPainter.setClipRect(imageRect.adjusted(1, 1, -1, -1));
             imgPainter.drawPixmap(topLeft, pm);
             imgPainter.setClipping(false);
+        }
+    }
+
+    // Inline previews use the exact slot reserved by the highlighter, including
+    // on the active line while the caret is outside the image's source token.
+    {
+        QPainter painter(viewport());
+        painter.setRenderHint(QPainter::Antialiasing);
+        for (QTextBlock block = firstVisibleTextBlock(); block.isValid();
+             block = block.next()) {
+            if (!block.isVisible() || !block.layout())
+                continue;
+            const QRectF geo = blockViewportRect(block);
+            if (geo.top() > event->rect().bottom())
+                break;
+            if (geo.bottom() < event->rect().top())
+                continue;
+            for (const auto &range : block.layout()->formats()) {
+                if (!range.format.hasProperty(
+                        MarkdownHighlighter::InlineImageSizeProperty))
+                    continue;
+                const auto image = MarkdownImage::imageAt(
+                    commentMaskedBlockText(block), range.start, m_imageReferences);
+                const QTextLine line =
+                    block.layout()->lineForTextPosition(range.start);
+                if (!image.valid || !line.isValid())
+                    continue;
+                const QSizeF size = range.format.property(
+                    MarkdownHighlighter::InlineImageSizeProperty).toSizeF();
+                const qreal x1 = line.cursorToX(range.start);
+                const qreal x2 = line.cursorToX(range.start + 1);
+                const QRectF rect(geo.left() + qMin(x1, x2),
+                                  geo.top() + line.y() +
+                                      (line.height() - size.height()) / 2,
+                                  size.width(), size.height());
+                m_readObjectRenderer->drawObject(&painter, rect, document(),
+                    block.position() + range.start, inlineImageFormat(image));
+            }
         }
     }
 

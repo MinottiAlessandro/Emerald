@@ -296,6 +296,65 @@ int main(int argc, char **argv) {
         checkCanScrollPastLastLine(scrollEditor, QStringLiteral("Read Mode"));
     }
 
+    // Measure changes to the installed document, not wall time. Reformatting
+    // every cell of an already expanded table used to trigger a full table
+    // layout for each cell on every switch into Read Mode.
+    {
+        MarkdownEditor tables;
+        tables.resize(820, 540);
+        tables.show();
+        QString source = QStringLiteral(
+            "# Results\n| Name | Score | Details |\n| --- | --- | --- |\n");
+        for (int i = 0; i < 40; ++i)
+            source += QStringLiteral("| **Row %1** | 10 | A longer description |\n").arg(i);
+        source += QStringLiteral("# Next\n~~unchanged~~");
+        tables.setPlainText(source);
+        settleLayout(tables, tables.document()->lastBlock());
+        int changes = 0;
+        QObject::connect(&tables, &QTextEdit::textChanged, &tables,
+                         [&changes] { ++changes; });
+        tables.setReadMode(true);
+        check(changes < 5,
+              QStringLiteral("installing an expanded table should not rewrite "
+                             "its cells (%1 changes)").arg(changes));
+        auto tableVisible = [&tables](bool visible) {
+            const QTextBlock cell = MarkdownReadRenderer::blockForSourceBlock(
+                tables.document(), 1);
+            QTextTable *table = QTextCursor(cell).currentTable();
+            return table && cell.isVisible() == visible &&
+                   (table->format().border() > 0) == visible &&
+                   (table->cellAt(40, 2).format().background().style() !=
+                    Qt::NoBrush) == visible;
+        };
+        check(tableVisible(true), QStringLiteral("table starts expanded"));
+        changes = 0;
+        tables.restoreFoldedSourcePositions({0});
+        check(tableVisible(false) && changes < 5,
+              QStringLiteral("collapsing a table batches its formatting"));
+        tables.setReadMode(false);
+        check(!tables.document()->findBlockByNumber(1).isVisible(),
+              QStringLiteral("source inherits the collapsed section"));
+        tables.setReadMode(true);
+        check(tableVisible(false), QStringLiteral("table stays collapsed after switching"));
+        tables.restoreFoldedSourcePositions({});
+        check(tableVisible(true), QStringLiteral("removing the last fold restores the table"));
+        tables.setReadMode(false);
+        check(tables.document()->findBlockByNumber(1).isVisible() &&
+                  highlighterFormatAt(tables.document()->lastBlock(), 3).fontStrikeOut() &&
+                  tables.toPlainText() == source,
+              QStringLiteral("returning to Edit restores visibility and keeps syntax formats"));
+        const qreal oldSize = highlighterFormatAt(tables.document()->firstBlock(), 3)
+                                  .fontPointSize();
+        tables.setReadMode(true);
+        QFont larger = tables.font();
+        larger.setPointSize(24);
+        tables.applyFont(larger);
+        tables.setReadMode(false);
+        check(highlighterFormatAt(tables.document()->firstBlock(), 3).fontPointSize() >
+                  oldSize,
+              QStringLiteral("a font change in Read Mode refreshes source headings"));
+    }
+
     // Both vault-search jumps and Find in Note use the same centred-match path.
     // The deferred second pass covers the layout transition after a match is
     // selected, while keeping the first positioning immediate.
@@ -1965,6 +2024,95 @@ int main(int argc, char **argv) {
                   QTextBlockFormat::FixedHeight,
           QStringLiteral("reference and Obsidian image forms should become "
                          "Edit Mode block previews"));
+
+    // Covers remain rendered while typing adjacent prose, but reveal their
+    // source when entered or selected. Verify actual pixels and text geometry,
+    // not just the highlighter's reservation metadata.
+    {
+        const QString song = QStringLiteral(
+            "- ![Album cover|64x64](wide.png) Song — Artist");
+        editor.resize(640, 320);
+        editor.setPlainText(song);
+        editor.moveCursor(QTextCursor::End);
+        const QTextBlock row = editor.document()->firstBlock();
+        settleLayout(editor, row);
+        auto renderedCover = [&editor, expectedEditImagePixel] {
+            QImage rendered(editor.viewport()->size(),
+                            QImage::Format_ARGB32_Premultiplied);
+            rendered.fill(Qt::transparent);
+            editor.viewport()->render(&rendered);
+            return containsPixel(rendered, expectedEditImagePixel);
+        };
+        QTextCursor title(row);
+        title.setPosition(song.indexOf(QStringLiteral("Song")));
+        QTextCursor cover(row);
+        cover.setPosition(2);
+        check(renderedCover() && row.layout()->lineCount() == 1 &&
+                  editor.cursorRect(title).left() >=
+                      editor.cursorRect(cover).left() + 64 &&
+                  row.layout()->lineAt(0).height() >= 64,
+              QStringLiteral("a list cover should render beside editable song text"));
+        editor.insertPlainText(QStringLiteral(" name"));
+        settleLayout(editor, row);
+        check(renderedCover() && editor.toPlainText() == song + " name",
+              QStringLiteral("typing beside a cover should keep its preview and source"));
+        editor.undo();
+        check(editor.toPlainText() == song,
+              QStringLiteral("inline image formatting must not intercept undo"));
+        editor.setTextCursor(cover);
+        settleLayout(editor, row);
+        check(!renderedCover(),
+              QStringLiteral("entering the image token should reveal its source"));
+        editor.moveCursor(QTextCursor::End);
+        settleLayout(editor, row);
+        check(renderedCover(),
+              QStringLiteral("leaving the image token should restore the preview"));
+        editor.selectAll();
+        check(!renderedCover() && editor.textCursor().selectedText() == song,
+              QStringLiteral("selecting an inline cover should expose copyable Markdown"));
+        editor.moveCursor(QTextCursor::End);
+        editor.setReadMode(true);
+        check(renderedCover() && editor.toPlainText() == song,
+              QStringLiteral("Read Mode should retain inline covers and source"));
+        editor.setReadMode(false);
+        editor.resize(220, 320);
+        settleLayout(editor, editor.document()->firstBlock());
+        check(renderedCover() &&
+                  editor.document()->firstBlock().layout()->lineCount() > 1,
+              QStringLiteral("a cover should survive wrapping in a narrow editor"));
+
+        const QStringList dialects = {
+            QStringLiteral("![Album](wide.png)"),
+            QStringLiteral("![[wide.png|64]]"),
+            QStringLiteral("![Album][cover]")};
+        editor.resize(640, 320);
+        for (const QString &image : dialects) {
+            editor.setPlainText(image + QStringLiteral(" Song — Artist\n"
+                                                       "[cover]: wide.png"));
+            editor.moveCursor(QTextCursor::End);
+            settleLayout(editor, editor.document()->firstBlock());
+            check(renderedCover() && editor.document()->firstBlock()
+                      .layout()->lineAt(0).height() < 110,
+                  QStringLiteral("inline image dialect should use a thumbnail: ") + image);
+        }
+        const QStringList literalImages = {
+            QStringLiteral("`![Album](wide.png)` Song"),
+            QStringLiteral("<!-- ![Album](wide.png) --> Song"),
+            QStringLiteral("```\n![Album](wide.png) Song\n```"),
+            QStringLiteral("\\![Album](wide.png) Song"),
+            QStringLiteral("![Missing](missing.png) Song")};
+        for (const QString &literal : literalImages) {
+            editor.setPlainText(literal + QStringLiteral("\nafter"));
+            editor.moveCursor(QTextCursor::End);
+            settleLayout(editor, editor.document()->firstBlock());
+            check(!renderedCover(),
+                  QStringLiteral("literal or missing image must not paint a cover: ") + literal);
+        }
+        editor.resize(520, 600);
+        editor.setPlainText(expandedImageSource);
+        editor.moveCursor(QTextCursor::End);
+        settleLayout(editor, editor.document()->firstBlock());
+    }
 
     QTextDocument expandedReadDocument;
     MarkdownReadRenderer::Options expandedReadOptions;
