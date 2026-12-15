@@ -270,7 +270,12 @@ move the caret back onto the line, confirm the raw markers reappear.
   - [ ] Works for an **atomic-save** editor (VS Code, gedit, Kate — write temp + rename). ◆
   - [ ] Works for a **backup-rename** editor (Vim default — moves the file aside, writes a fresh one). ◆
   - [ ] Works for an **in-place** editor (truncate + rewrite). ◆
-- [ ] If you have **unsaved local edits** in Emerald and the file also changes on disk, Emerald keeps your version and warns ("Changed on disk — saving will keep your version") rather than overwriting. ◆
+- [ ] With unsaved edits, change the file on disk in both vault and standalone windows. Wait past autosave, press Save and attempt to close. Both versions survive. Test **Keep My Version**, **Save a Copy…** and **Load from Disk…** separately. ◆
+- [ ] Replace the file with incomplete UTF-8, then finish the character. The editor keeps its text until a valid read succeeds.
+- [ ] Confirm Trash immediately after typing in the selected note or a note in a selected folder. Restore it and check the last edit. A failed save must cancel the move.
+- [ ] Rename a note with self-links, aliases, headings, inline code and fenced code. Block writes to one referring file and verify that **Retry** only updates failed files.
+- [ ] During startup indexing, edit, rename, move and delete notes. Verify search results and graph links after the worker finishes.
+- [ ] Move a note and its parent folder between folders with different images of the same name. The preview should match reopening the note.
 - [ ] If the open note is **deleted** externally, Emerald notes it ("removed on disk") and doesn't silently recreate an empty file. ◆
 
 ## 14. Updates

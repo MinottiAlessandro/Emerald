@@ -83,34 +83,9 @@ private:
 };
 
 bool openStandaloneWindow(const QString &requestedPath) {
-    StandaloneFile::Document document;
-    if (!StandaloneFile::load(requestedPath, &document)) {
-        // MainWindow presents the detailed validation/read error in its normal
-        // in-app notification surface; do not fail as an invisible GUI process.
-        auto *window = new MainWindow(requestedPath);
-        window->setAttribute(Qt::WA_DeleteOnClose);
-        window->resize(1100, 720);
-        window->show();
-        scheduleStartupUpdateCheck();
+    if (MainWindow::focusOpenDocument(requestedPath))
         return true;
-    }
-
-    // macOS can deliver the same Finder request more than once. Focus the
-    // existing document window rather than letting two editors autosave over
-    // one another inside this process.
-    for (QWidget *widget : QApplication::topLevelWidgets()) {
-        auto *window = qobject_cast<MainWindow *>(widget);
-        if (window && window->isStandaloneFile() &&
-            QFileInfo(window->standalonePath()).canonicalFilePath() ==
-                QFileInfo(document.path).canonicalFilePath()) {
-            window->showNormal();
-            window->raise();
-            window->activateWindow();
-            return true;
-        }
-    }
-
-    auto *window = new MainWindow(document.path);
+    auto *window = new MainWindow(requestedPath);
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->resize(1100, 720);
     window->show();

@@ -100,6 +100,12 @@ void testBrokenLinkScan() {
                   "[[New title]] <!-- [[Old title|private]] --> [[Other]]"),
           QStringLiteral("renaming a note should not rewrite links inside "
                          "comments"));
+    const QString code = QStringLiteral(
+        "`[[Old]]`\n```md\n[[Old]]\n```\n~~~\n[[Old]]\n~~~\n<!-- [[Old]] -->\n");
+    check(Vault::replaceLinkTargets(
+              code + "[[Old#Title|see here]] [[old]] [[#Local]]", "Old", "New") ==
+              code + "[[New#Title|see here]] [[New]] [[#Local]]",
+          QStringLiteral("rename changes only semantic links and keeps aliases and headings"));
 
     for (const Vault::BrokenLink &issue : issues) {
         const QString raw = source.mid(issue.sourcePosition, issue.sourceLength);
@@ -113,11 +119,41 @@ void testBrokenLinkScan() {
     }
 }
 
+void testRenameRetry() {
+    QTemporaryDir root;
+    if (!root.isValid()) {
+        check(false, QStringLiteral("temporary rename vault exists"));
+        return;
+    }
+    const QString target = root.filePath("Old.md");
+    const QString ref = root.filePath("Ref.md");
+    check(writeFile(target, "[[ Old #Part | self ]]") && writeFile(ref, "[[Old]]"),
+          QStringLiteral("create a self-link and a backlink"));
+    Vault vault(root.path());
+    vault.scan();
+    const QString renamed = vault.renameNote(target, "New");
+    check(!renamed.isEmpty() && QFile::remove(ref),
+          QStringLiteral("make one backlink unavailable after scanning"));
+    QStringList failed;
+    const auto changed = vault.updateLinksToPaths("Old", "New", &failed);
+    check(changed == QStringList{renamed} && failed == QStringList{ref} &&
+              Vault::read(renamed) == "[[ New #Part | self ]]",
+          QStringLiteral("report failed paths separately and update self-links"));
+    check(writeFile(renamed, "[[Old]]") && writeFile(ref, "New text [[Old|label]]"),
+          QStringLiteral("edit both notes before retry"));
+    const auto retried = vault.updateLinksToPaths("Old", "New", &failed, failed);
+    check(retried == QStringList{ref} && failed.isEmpty() &&
+              Vault::read(ref) == "New text [[New|label]]" &&
+              Vault::read(renamed) == "[[Old]]",
+          QStringLiteral("retry rereads only previously failed paths"));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     testBrokenLinkScan();
+    testRenameRetry();
 
     if (failures == 0)
         QTextStream(stdout) << "All broken-link tests passed.\n";

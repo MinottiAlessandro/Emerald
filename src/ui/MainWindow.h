@@ -10,6 +10,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPoint>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -47,6 +48,8 @@ public:
                         QWidget *parent = nullptr);
     ~MainWindow() override;
 
+    static bool focusOpenDocument(const QString &path,
+                                  const MainWindow *except = nullptr);
     bool isStandaloneFile() const { return m_standaloneMode; }
     QString standalonePath() const {
         return m_standaloneMode ? m_currentPath : QString();
@@ -94,6 +97,7 @@ private:
     void openVault(const QString &path);
     void updateVaultTitle();
     void startIndexRebuild();
+    void trackIndexChange(const QString &path);
     void openGraphView();
     void openLocalGraphView();
     void openInitialNote(); // open Home or the last-edited note on launch
@@ -111,7 +115,12 @@ private:
     void refreshGraphPage();
     // False cancels any action that would replace or close the editor.
     bool saveCurrent();
-    bool trySaveCurrent(QString &error);
+    bool saveWithRecovery(bool keepLocal);
+    bool trySaveCurrent(QString &error, bool keepLocal);
+    bool readCurrentFile(StandaloneFile::Document &disk, QString &error) const;
+    bool checkDiskBeforeSave(bool keepLocal, QString &error, bool &recreate);
+    void showConflict(std::optional<quint64> diskVersion);
+    void clearSaveError();
     void saveRecoveryCopy();
     void discardEdits();
     // Resolve the configured default note folder, falling back to the vault
@@ -119,6 +128,7 @@ private:
     QString defaultNoteDirectory() const;
     void newNote();
     void renameCurrent(const QString &rawTitle);
+    void updateBacklinks(const QString &oldTitle, const QString &newTitle);
     void onLinkClicked(const QString &target);
     void onFileChanged(const QString &path); // external edit on disk
     // Reconcile the open note with disk after an external change: reload when
@@ -185,7 +195,7 @@ private:
     void newFolderIn(const QString &dir);
     void deleteEntries(const QStringList &paths);
     void clearStaleSettingsFor(const QString &path, bool isFolder);
-    void reconcileAfterDeletion(); // refresh tree + open a fallback if needed
+    void reconcileAfterDeletion(bool currentGone); // refresh tree + open a fallback if needed
     void moveItems(const QStringList &srcPaths, const QString &destDir);
     void navigateBack();
     void navigateForward();
@@ -265,6 +275,11 @@ private:
     Updater *m_updater = nullptr;
     QWidget *m_saveErrorBar = nullptr;
     QLabel *m_saveErrorText = nullptr;
+    QToolButton *m_retrySave = nullptr;
+    QToolButton *m_discardEdits = nullptr;
+    bool m_saveConflict = false;
+    std::optional<quint64> m_conflictVersion; // empty if removed on disk
+    int m_reloadRetries = 0;
     bool m_recovering = false;
     QTimer *m_saveTimer = nullptr;
     QTimer *m_rescanTimer = nullptr; // coalesces vault-folder change bursts
@@ -308,6 +323,7 @@ private:
     QHash<QString, ReadScrollPosition> m_readScrollPositions;
     QHash<QString, NoteFileMeta> m_noteMeta; // path -> title/size/mtime snapshot
     int m_indexGeneration = 0;
+    QSet<QString> m_pendingIndexChanges;
     int m_editorColumnWidth = 820;
     bool m_editorFullWidth = false;
     QList<int> m_desktopSplitterSizes;

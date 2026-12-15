@@ -187,6 +187,197 @@ bool waitUntil(Predicate predicate, int timeoutMs = 3000) {
   return predicate();
 }
 
+void testSaveConflict(bool standalone) {
+  QTemporaryDir root;
+  if (!root.isValid()) {
+    check(false, QStringLiteral("temporary conflict vault exists"));
+    return;
+  }
+  QSettings settings;
+  settings.clear();
+  const QString path = root.filePath("Home.md");
+  check(writeFile(path, "Original"), QStringLiteral("create conflict fixture"));
+  settings.setValue("lastVault", root.path());
+  VaultSettings::setValue(root.path(), "lastNote", "Home.md");
+  MainWindow window(standalone ? path : QString());
+  window.show();
+  auto *editor = window.findChild<MarkdownEditor *>("editor");
+  auto *bar = window.findChild<QWidget *>("saveErrorBar");
+  auto *save = window.findChild<QAction *>("saveAction");
+  auto *keep = window.findChild<QToolButton *>("retrySave");
+  auto *load = window.findChild<QToolButton *>("discardEdits");
+  if (!editor || !bar || !save || !keep || !load ||
+      editor->toPlainText() != "Original") {
+    check(false, QStringLiteral("conflict fixture opens with all controls"));
+    return;
+  }
+  check(MainWindow::focusOpenDocument(path) &&
+            !MainWindow::focusOpenDocument(path, &window),
+        QStringLiteral("a second open can focus the existing document"));
+  editor->moveCursor(QTextCursor::End);
+  editor->insertPlainText(" local");
+  check(writeFile(path, "External"), QStringLiteral("simulate external save"));
+  // Do not process any watcher events before pressing Save.
+  save->trigger();
+  check(bar->isVisible() && keep->text() == "Keep My Version" &&
+            editor->sourceDocument()->isModified() && !window.close() &&
+            readBytes(path) == "External",
+        QStringLiteral("manual save and close preserve both versions"));
+  check(writeFile(path, "Newer"), QStringLiteral("change the file again"));
+  keep->click();
+  check(readBytes(path) == "Newer" && bar->isVisible(),
+        QStringLiteral("a choice cannot overwrite a more recent change"));
+  keep->click();
+  check(readBytes(path) == "Original local" && !bar->isVisible(),
+        QStringLiteral("explicitly keeping local edits resumes saving"));
+
+  editor->insertPlainText("!");
+  check(writeFile(path, "External again") &&
+            waitUntil([&] { return bar->isVisible(); }),
+        QStringLiteral("external change pauses autosave"));
+  editor->insertPlainText("?");
+  QElapsedTimer elapsed;
+  elapsed.start();
+  waitUntil([&] { return elapsed.elapsed() >= 900; });
+  check(readBytes(path) == "External again" &&
+            editor->toPlainText() == "Original local!?" &&
+            editor->sourceDocument()->isModified(),
+        QStringLiteral("more typing cannot silently resume conflicting autosave"));
+  QTimer::singleShot(0, &window, [] {
+    if (auto *box = qobject_cast<QMessageBox *>(activeTestDialog()))
+      box->button(QMessageBox::Discard)->click();
+  });
+  load->click();
+  check(editor->toPlainText() == "External again" && !bar->isVisible() &&
+            !editor->sourceDocument()->isModified(),
+        QStringLiteral("confirmed reload resolves the conflict"));
+
+  editor->moveCursor(QTextCursor::End);
+  editor->insertPlainText(" + edit");
+  check(QFile::remove(path), QStringLiteral("simulate external deletion"));
+  save->trigger();
+  check(!QFile::exists(path) && bar->isVisible(),
+        QStringLiteral("saving never silently recreates a deleted note"));
+  keep->click();
+  check(readBytes(path) == "External again + edit" && !bar->isVisible(),
+        QStringLiteral("explicit recovery recreates a missing file"));
+
+  // A transient, invalid encoding must not become the next save baseline.
+  const QByteArray partial = QByteArray::fromHex("41e282");
+  QFile file(path);
+  check(file.open(QIODevice::WriteOnly) && file.write(partial) == partial.size(),
+        QStringLiteral("simulate an incomplete external write"));
+  file.close();
+  editor->insertPlainText("!");
+  save->trigger();
+  check(readBytes(path) == partial && bar->isVisible() &&
+            editor->sourceDocument()->isModified(),
+        QStringLiteral("a failed decode blocks replacement of the original bytes"));
+  check(writeFile(path, "External again + edit"), QStringLiteral("restore valid text"));
+  keep->click();
+  check(readBytes(path) == "External again + edit!" && !bar->isVisible(),
+        QStringLiteral("retry succeeds after a transient decoding failure"));
+
+  if (standalone) {
+    editor->insertPlainText(" pending");
+    check(QFile::remove(path), QStringLiteral("remove the file before discard"));
+    save->trigger();
+    QTimer::singleShot(0, &window, [] {
+      if (auto *box = qobject_cast<QMessageBox *>(activeTestDialog()))
+        box->button(QMessageBox::Discard)->click();
+    });
+    load->click();
+    check(!window.isVisible() && !QFile::exists(path),
+          QStringLiteral("confirmed discard closes without recreating a removed file"));
+  } else {
+    auto *trash = window.findChild<QAction *>("deleteNoteAction");
+    if (!trash) {
+      check(false, QStringLiteral("delete action exists"));
+      return;
+    }
+    QTimer::singleShot(0, &window, [&] {
+      editor->insertPlainText(" pending");
+      writeFile(path, "Concurrent change");
+      if (auto *dialog = window.findChild<QDialog *>("trashDialog"))
+        dialog->accept();
+    });
+    trash->trigger();
+    check(readBytes(path) == "Concurrent change" && bar->isVisible() &&
+              editor->toPlainText().endsWith(" pending"),
+          QStringLiteral("a conflict during Trash confirmation cancels deletion"));
+  }
+}
+
+void testStartupIndexChanges() {
+  QTemporaryDir root;
+  if (!root.isValid()) {
+    check(false, QStringLiteral("temporary startup vault exists"));
+    return;
+  }
+  QSettings settings;
+  settings.clear();
+  settings.setValue("lastVault", root.path());
+  VaultSettings::setValue(root.path(), "lastNote", "Home.md");
+  check(writeFile(root.filePath("Home.md"), "original") &&
+            writeFile(root.filePath("Other.md"), "startupmarker"),
+        QStringLiteral("create startup notes"));
+  MainWindow window;
+  auto *editor = window.findChild<MarkdownEditor *>("editor");
+  auto *title = window.findChild<QLineEdit *>("noteTitle");
+  auto *save = window.findChild<QAction *>("saveAction");
+  auto *create = window.findChild<QAction *>("newNoteAction");
+  auto *search = window.findChild<QAction *>("searchVaultAction");
+  auto *input = window.findChild<QLineEdit *>("searchInput");
+  auto *results = window.findChild<QListWidget *>("searchResults");
+  if (!editor || !title || !save || !create || !search || !input || !results ||
+      title->text() != "Home") {
+    check(false, QStringLiteral("startup fixture opens with its controls"));
+    return;
+  }
+  // Make both edits before Qt can deliver the worker's queued result.
+  editor->insertPlainText("startupmarker ");
+  save->trigger();
+  create->trigger();
+  title->setText("New");
+  editor->insertPlainText("startupmarker");
+  save->trigger();
+  editor->linkClicked("Other");
+  window.show();
+  search->trigger();
+  check(waitUntil([&] {
+          input->clear();
+          input->setText("startupmarker");
+          return results->count() == 3;
+        }),
+        QStringLiteral("startup search retains saved and newly created notes"));
+}
+
+void testDuplicateRename() {
+  QTemporaryDir root;
+  if (!root.isValid()) {
+    check(false, QStringLiteral("temporary rename vault exists"));
+    return;
+  }
+  QSettings settings;
+  settings.clear();
+  settings.setValue("lastVault", root.path());
+  VaultSettings::setValue(root.path(), "lastNote", "Home.md");
+  const QString ref = root.filePath("Ref.md");
+  check(QDir(root.path()).mkdir("sub") && writeFile(root.filePath("Home.md"), "A") &&
+            writeFile(root.filePath("sub/Home.md"), "B") && writeFile(ref, "[[Home]]"),
+        QStringLiteral("two notes share a title"));
+  MainWindow window;
+  auto *title = window.findChild<QLineEdit *>("noteTitle");
+  if (!title || title->text() != "Home") {
+    check(false, QStringLiteral("duplicate-title fixture opens"));
+    return;
+  }
+  title->setText("Renamed");
+  title->editingFinished();
+  check(readBytes(root.filePath("Renamed.md")) == "A" && readBytes(ref) == "[[Home]]",
+        QStringLiteral("renaming a duplicate title leaves ambiguous links alone"));
+}
+
 void testSaveRecovery(bool standalone) {
   QTemporaryDir root;
   if (!root.isValid()) {
@@ -2566,6 +2757,10 @@ int main(int argc, char **argv) {
                      settingsDir.path());
   AppTheme::apply(app, AppTheme::Id::Dark);
 
+  testSaveConflict(false);
+  testSaveConflict(true);
+  testStartupIndexChanges();
+  testDuplicateRename();
   testSaveRecovery(false);
   testSaveRecovery(true);
   testInPaneGraphNavigation(settingsDir.path());

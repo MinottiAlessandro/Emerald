@@ -1,9 +1,9 @@
 #include "StandaloneFile.h"
+#include "MarkdownText.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
-#include <QStringConverter>
 
 namespace StandaloneFile {
 namespace {
@@ -75,15 +75,9 @@ bool load(const QString &path, Document *document, QString *error) {
     if (hasBom)
         bytes.remove(0, 3);
 
-    QStringDecoder decoder(QStringDecoder::Utf8);
-    QString content = decoder.decode(bytes);
-    if (decoder.hasError()) {
-        setError(error,
-                 QStringLiteral("The file is not valid UTF-8 and was left unchanged"));
+    QString content;
+    if (!MarkdownText::decode(bytes, content, error))
         return false;
-    }
-    content.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    content.replace(QLatin1Char('\r'), QLatin1Char('\n'));
 
     const QString canonical = info.canonicalFilePath();
     if (!canonical.isEmpty() && !hasMarkdownExtension(canonical)) {

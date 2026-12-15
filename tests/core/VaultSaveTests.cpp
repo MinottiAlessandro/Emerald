@@ -97,5 +97,28 @@ int main(int argc, char **argv) {
     check(vault.write(path, updated) && file.open(QIODevice::ReadOnly) &&
               file.readAll() == updated.toUtf8(),
           "retry commits the full UTF-8 note with LF endings");
+    file.close();
+    for (const auto *tail : {"c3", "e282", "f09f98", "ff"}) {
+        const auto bytes = "Text" + QByteArray::fromHex(tail);
+        check(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(),
+              "write incomplete UTF-8 fixture");
+        file.close();
+        StandaloneFile::Document previous;
+        previous.content = "unchanged";
+        check(!StandaloneFile::load(path, &previous, &error) &&
+                  !error.isEmpty() && previous.content == "unchanged",
+              "invalid UTF-8 leaves standalone contents intact");
+        check(vault.read(path, &error).isEmpty() && !error.isEmpty(),
+              "invalid UTF-8 is a vault read error");
+    }
+    const QByteArray complete = QByteArray::fromHex("efbbbfc3a90d0af09f9880");
+    check(file.open(QIODevice::WriteOnly) && file.write(complete) == complete.size(),
+          "write complete UTF-8 fixture");
+    file.close();
+    StandaloneFile::Document decoded;
+    check(StandaloneFile::load(path, &decoded, &error) && error.isEmpty() &&
+              StandaloneFile::serialize(decoded, decoded.content) == complete &&
+              vault.read(path, &error) == decoded.content && error.isEmpty(),
+          "complete UTF-8, BOM and CRLF round-trip");
     return failures == 0 ? 0 : 1;
 }

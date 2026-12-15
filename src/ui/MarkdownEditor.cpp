@@ -817,7 +817,8 @@ void MarkdownEditor::setHeadingCompletionProvider(
 }
 
 void MarkdownEditor::setImagePaths(const QString &basePath,
-                                   const QString &vaultRoot) {
+                                   const QString &vaultRoot,
+                                   bool refreshReadMode) {
     if (m_imageBasePath == basePath && m_imageRootPath == vaultRoot)
         return;
     m_imageBasePath = basePath;
@@ -826,8 +827,10 @@ void MarkdownEditor::setImagePaths(const QString &basePath,
     m_imageSizeCacheOrder.clear();
     // MainWindow updates paths immediately before setPlainText when opening a
     // note; that single source replacement rebuilds Read Mode with the new
-    // paths. Avoid parsing the old note once here and the new note again there.
-    if (!m_readMode) {
+    // paths. A move changes the paths without replacing the text.
+    if (m_readMode && refreshReadMode) {
+        rebuildReadDocument(currentScrollRatio());
+    } else if (!m_readMode) {
         m_highlighter->rehighlight();
         applyImagePreviewFormats();
     }

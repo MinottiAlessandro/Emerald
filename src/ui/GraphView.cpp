@@ -1,6 +1,7 @@
 #include "GraphView.h"
 
 #include "AppTheme.h"
+#include "core/GraphLayoutTree.h"
 
 #include <QApplication>
 #include <QGestureEvent>
@@ -42,61 +43,8 @@ quint64 topologySignature(const LinkGraphIndex::Snapshot &graph) {
   return signature == 0 ? 1 : signature;
 }
 
-struct Quad {
-  QPointF center;
-  QPointF massCenter;
-  qreal half = 0.0;
-  qreal mass = 0.0;
-  int body = -1;
-  int children[4] = {-1, -1, -1, -1};
-};
-
-int quadrant(const Quad &quad, const QPointF &point) {
-  return (point.x() >= quad.center.x() ? 1 : 0) |
-         (point.y() >= quad.center.y() ? 2 : 0);
-}
-
-int addChild(QVector<Quad> &tree, int parent, int which) {
-  const Quad parentCopy = tree.at(parent);
-  const qreal half = parentCopy.half * 0.5;
-  const QPointF offset((which & 1) ? half : -half, (which & 2) ? half : -half);
-  const int child = tree.size();
-  tree.push_back({parentCopy.center + offset, {}, half});
-  tree[parent].children[which] = child;
-  return child;
-}
-
-void insertBody(QVector<Quad> &tree, int quadIndex, int body,
-                const QVector<QPointF> &positions, int depth = 0) {
-  const QPointF point = positions.at(body);
-  Quad &quad = tree[quadIndex];
-  const qreal oldMass = quad.mass;
-  quad.mass += 1.0;
-  quad.massCenter =
-      oldMass <= 0.0 ? point : (quad.massCenter * oldMass + point) / quad.mass;
-
-  const bool leaf = quad.children[0] < 0;
-  if (leaf && quad.body < 0) {
-    quad.body = body;
-    return;
-  }
-  if (depth >= 18)
-    return; // effectively coincident bodies are represented by aggregate mass
-
-  if (leaf) {
-    const int previous = quad.body;
-    quad.body = -1;
-    const int oldQuadrant = quadrant(quad, positions.at(previous));
-    int child = addChild(tree, quadIndex, oldQuadrant);
-    insertBody(tree, child, previous, positions, depth + 1);
-  }
-
-  const int which = quadrant(tree.at(quadIndex), point);
-  int child = tree.at(quadIndex).children[which];
-  if (child < 0)
-    child = addChild(tree, quadIndex, which);
-  insertBody(tree, child, body, positions, depth + 1);
-}
+using GraphLayoutTree::Quad;
+using GraphLayoutTree::insertBody;
 
 QVector<QPointF>
 runLayout(const LinkGraphIndex::Snapshot &graph, QVector<QPointF> positions,
@@ -163,7 +111,7 @@ runLayout(const LinkGraphIndex::Snapshot &graph, QVector<QPointF> positions,
           distance2 = 0.08;
         }
         const qreal distance = std::sqrt(distance2);
-        const bool leaf = quad.children[0] < 0;
+        const bool leaf = quad.isLeaf();
         if (leaf || (quad.half * 2.0) / distance < 0.72) {
           const qreal strength =
               5200.0 * quad.mass / qMax<qreal>(distance2, 16.0);

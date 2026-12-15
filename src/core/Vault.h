@@ -30,7 +30,7 @@ public:
     // Sub-folder paths relative to the root (so empty folders are shown too).
     const QStringList &folders() const { return m_folders; }
 
-    QString read(const QString &path, QString *error = nullptr) const;
+    static QString read(const QString &path, QString *error = nullptr);
     bool write(const QString &path, const QString &content,
                QString *error = nullptr) const;
     // Publish a complete new file without replacing a concurrent creation.
@@ -79,8 +79,11 @@ public:
     // untouched. Returns the number of files changed.
     int updateLinksTo(const QString &oldTitle, const QString &newTitle);
     // Same rewrite, returning the paths that actually changed so callers can
-    // incrementally refresh dependent indexes.
-    QStringList updateLinksToPaths(const QString &oldTitle, const QString &newTitle);
+    // refresh their indexes. Report unreadable or unwritable files in failed.
+    // Supplying retryPaths restricts the rewrite to those notes.
+    QStringList updateLinksToPaths(const QString &oldTitle, const QString &newTitle,
+                                   QStringList *failed = nullptr,
+                                   const QStringList &retryPaths = {});
 
     // Find every semantic [[wiki-link]] whose target does not exist or whose
     // note has no body text. Results retain their exact source location so the

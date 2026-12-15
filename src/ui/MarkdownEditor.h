@@ -66,7 +66,8 @@ public:
 
     // Folder used to resolve relative Markdown image paths, plus the vault root
     // that every resolved inline preview must remain inside.
-    void setImagePaths(const QString &basePath, const QString &vaultRoot);
+    void setImagePaths(const QString &basePath, const QString &vaultRoot,
+                       bool refreshReadMode = false);
 
     // Vertical spacing between rows, as a percent of the font's natural line
     // height (100 = normal). Persisted in settings. Handled by the document

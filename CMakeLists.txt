@@ -145,6 +145,7 @@ add_executable(emerald WIN32 MACOSX_BUNDLE
   src/core/StandaloneFile.h
   src/core/StandaloneFile.cpp
   src/core/Vault.h
+  src/core/MarkdownText.h
   src/core/Vault.cpp
   src/core/VaultSettings.h
   src/core/VaultSettings.cpp
@@ -157,6 +158,7 @@ add_executable(emerald WIN32 MACOSX_BUNDLE
   src/core/MarkdownWikiLinkScanner.h
   src/core/MarkdownWikiLinkScanner.cpp
   src/core/LinkGraphIndex.h
+  src/core/GraphLayoutTree.h
   src/core/LinkGraphIndex.cpp
   src/core/SpellChecker.h
   src/core/SpellChecker.cpp
