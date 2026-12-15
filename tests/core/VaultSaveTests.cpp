@@ -1,4 +1,5 @@
 #include "core/Perf.h"
+#include "core/StandaloneFile.h"
 #include "core/Vault.h"
 
 #include <QCoreApplication>
@@ -44,12 +45,20 @@ void testInterruptedWrites(Vault &vault, const QString &path) {
     QString error;
     const bool buffered = vault.write(path, QString(12, 'x'), &error);
     const bool large = vault.write(path, QString(65536, 'y'));
+    StandaloneFile::Document document;
+    document.path = path;
+    QString standaloneError;
+    const bool standalone =
+        StandaloneFile::save(document, QString(12, 'z'), &standaloneError);
     const Note draft = vault.createNoteIn(vault.root(), "Draft", "Full draft");
     const int restored = setrlimit(RLIMIT_FSIZE, &original);
     std::signal(SIGXFSZ, previous);
 
     check(restored == 0, "file size limit restored");
-    check(!buffered && !error.isEmpty() && !large, "short writes report failure");
+    check(!buffered && !error.isEmpty(), "buffered vault write reports failure");
+    check(!large, "large short write reports failure");
+    check(!standalone && !standaloneError.isEmpty(),
+          "buffered standalone write reports failure");
     check(vault.read(path) == "Original body", "failed saves preserve all old bytes");
     check(draft.path.isEmpty() && !QFile::exists(vault.root() + "/Draft.md"),
           "failed creation publishes no empty or partial note");

@@ -116,7 +116,7 @@ bool writeFile(const QString &path, const QByteArray &data, QString *error) {
             *error = QObject::tr("Could not write %1").arg(QFileInfo(path).fileName());
         return false;
     }
-    if (file.write(data) != data.size() || !file.commit()) {
+    if (file.write(data) != data.size() || !file.flush() || !file.commit()) {
         if (error)
             *error = QObject::tr("Could not finish writing %1")
                          .arg(QFileInfo(path).fileName());

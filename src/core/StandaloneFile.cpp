@@ -128,7 +128,8 @@ bool save(const Document &document, const QString &content, QString *error) {
     }
     if (permissions != QFileDevice::Permissions())
         file.setPermissions(permissions);
-    if (file.write(bytes) != bytes.size()) {
+    // Check buffered writes before commit() can replace the original on Qt 6.8.
+    if (file.write(bytes) != bytes.size() || !file.flush()) {
         setError(error, file.errorString());
         file.cancelWriting();
         return false;

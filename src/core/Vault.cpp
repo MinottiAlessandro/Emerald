@@ -71,8 +71,10 @@ bool Vault::write(const QString &path, const QString &content,
     // opening the original with Truncate when temporary file creation fails.
     QSaveFile file(path);
     const QByteArray bytes = content.toUtf8();
+    // On Qt 6.8.1 commit() can miss an error flushing a buffered write.
+    // Check the flush before allowing the temporary file to replace the note.
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
-        !file.commit()) {
+        !file.flush() || !file.commit()) {
         if (error)
             *error = file.errorString();
         return false;

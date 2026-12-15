@@ -654,7 +654,10 @@ if(EMERALD_BUILD_CORE_TESTS)
     src/core/MarkdownWikiLinkScanner.cpp
   )
   add_executable(emerald_vault_save_tests
-    tests/core/VaultSaveTests.cpp ${emerald_vault_test_sources})
+    tests/core/VaultSaveTests.cpp
+    src/core/StandaloneFile.h
+    src/core/StandaloneFile.cpp
+    ${emerald_vault_test_sources})
   target_include_directories(emerald_vault_save_tests PRIVATE src)
   target_link_libraries(emerald_vault_save_tests PRIVATE Qt6::Core)
   emerald_enable_sanitizers(emerald_vault_save_tests)
