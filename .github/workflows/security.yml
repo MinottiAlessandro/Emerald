@@ -68,6 +68,7 @@ jobs:
           emerald_runtime_environment_tests
           emerald_linux_update_tests
           emerald_markdown_image_tests
+          emerald_vault_save_tests
           emerald_broken_links_tests
           emerald_link_graph_tests
           emerald_security_tests

@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileSystemWatcher>
 #include <QFontComboBox>
 #include <QFrame>
@@ -184,6 +185,139 @@ bool waitUntil(Predicate predicate, int timeoutMs = 3000) {
     QThread::msleep(2);
   }
   return predicate();
+}
+
+void testSaveRecovery(bool standalone) {
+  QTemporaryDir root;
+  if (!root.isValid()) {
+    check(false, QStringLiteral("temporary save vault exists"));
+    return;
+  }
+  QSettings settings;
+  settings.clear();
+  const QString path = root.filePath("Home.md");
+  const QString original = root.filePath("original.backup");
+  const QString copy = root.filePath("Recovery.md");
+  check(writeFile(path, "Original") && writeFile(root.filePath("Other.md"), "Other"),
+        QStringLiteral("save recovery fixtures exist"));
+  settings.setValue("lastVault", root.path());
+  VaultSettings::setValue(root.path(), "lastNote", "Home.md");
+  MainWindow window(standalone ? path : QString());
+  window.resize(980, 600);
+  window.show();
+  auto *editor = window.findChild<MarkdownEditor *>("editor");
+  auto *title = window.findChild<QLineEdit *>("noteTitle");
+  auto *bar = window.findChild<QWidget *>("saveErrorBar");
+  auto *retry = window.findChild<QToolButton *>("retrySave");
+  auto *saveCopy = window.findChild<QToolButton *>("saveCopy");
+  auto *discard = window.findChild<QToolButton *>("discardEdits");
+  auto action = [&](const char *name) { return window.findChild<QAction *>(name); };
+  if (!editor || !title || !bar || !retry || !saveCopy || !discard ||
+      editor->toPlainText() != "Original") {
+    check(false, QStringLiteral("recovery fixture opens with all controls"));
+    return;
+  }
+
+  // Force a write failure even for privileged test users. The watcher must
+  // also reject the unreadable replacement instead of loading empty text.
+  check(QFile::rename(path, original) && QDir().mkdir(path),
+        QStringLiteral("block the file destination"));
+  editor->moveCursor(QTextCursor::End);
+  editor->insertPlainText(" edited");
+  const auto preserved = [&] {
+    return editor->sourceDocument()->isModified() &&
+           editor->toPlainText() == "Original edited" &&
+           title->text() == "Home" && readBytes(original) == "Original";
+  };
+  check(waitUntil([&] { return bar->isVisible(); }) && preserved(),
+        QStringLiteral("failed autosave retains edits and offers recovery"));
+  if (!standalone) {
+    action("newNoteAction")->trigger();
+    action("graphViewAction")->trigger();
+    action("searchVaultAction")->trigger();
+    editor->linkClicked("Other");
+    check(preserved() && editor->isVisible() &&
+              !window.findChild<SearchPopup *>()->isVisible(),
+          QStringLiteral("failed save blocks replacement and search preview"));
+  }
+  check(!window.close() && window.isVisible() && preserved(),
+        QStringLiteral("failed close leaves the window and buffer intact"));
+  if (!standalone) {
+    QTimer::singleShot(0, &window, [copy] {
+      auto *picker = qobject_cast<QFileDialog *>(activeTestDialog());
+      if (picker) {
+        picker->selectFile(copy);
+        static_cast<QDialog *>(picker)->accept();
+      }
+    });
+    saveCopy->click();
+    check(readBytes(copy) == "Original edited" && preserved(),
+          QStringLiteral("a recovery copy leaves the original unsaved"));
+  }
+  check(QDir().rmdir(path) && QFile::rename(original, path),
+        QStringLiteral("restore the original file"));
+  retry->click();
+  check(readBytes(path) == "Original edited" && !bar->isVisible() &&
+            !editor->sourceDocument()->isModified(),
+        QStringLiteral("retry works without typing another character"));
+  check(writeFile(path, "External") &&
+            waitUntil([&] { return editor->toPlainText() == "External"; }),
+        QStringLiteral("file watch follows a successful atomic replacement"));
+  if (standalone) {
+    check(window.close(), QStringLiteral("saved standalone window can close"));
+    return;
+  }
+
+  action("newNoteAction")->trigger();
+  editor->insertPlainText("New body");
+  // A user can also type into a preview while the search popup is open.
+  // A failed save there must protect both the preview and the prior draft.
+  action("searchVaultAction")->trigger();
+  auto *popup = window.findChild<SearchPopup *>();
+  popup->previewRequested(path, 0, 3);
+  check(title->text() == "Home", QStringLiteral("temporary draft preview opens"));
+  check(QFile::rename(path, original) && QDir().mkdir(path),
+        QStringLiteral("block saving the preview"));
+  editor->moveCursor(QTextCursor::End);
+  editor->insertPlainText(" preview edit");
+  popup->hide();
+  check(!window.close() && editor->toPlainText() == "External preview edit",
+        QStringLiteral("a failed preview save keeps the preview edit"));
+  check(QDir().rmdir(path) && QFile::rename(original, path),
+        QStringLiteral("restore preview destination"));
+  retry->click();
+  check(readBytes(path) == "External preview edit" &&
+            editor->toPlainText() == "New body" && title->text().isEmpty(),
+        QStringLiteral("retry saves the preview and returns to the draft"));
+  check(!window.close() && bar->isVisible() && editor->toPlainText() == "New body",
+        QStringLiteral("nonempty untitled draft prevents close"));
+  title->setText("Race");
+  const QString collision = root.filePath("Race.md");
+  check(writeFile(collision, "Other process"), QStringLiteral("concurrent creation"));
+  action("saveAction")->trigger();
+  check(readBytes(collision) == "Other process" && editor->toPlainText() == "New body" &&
+            editor->sourceDocument()->isModified() && bar->isVisible(),
+        QStringLiteral("a colliding draft retains its text and the external file"));
+  title->setText("Recovered");
+  retry->click();
+  check(readBytes(root.filePath("Recovered.md")) == "New body" && !bar->isVisible(),
+        QStringLiteral("a new title allows a complete retry"));
+
+  action("newNoteAction")->trigger();
+  editor->insertPlainText("Discard only with confirmation");
+  action("backAction")->trigger();
+  check(bar->isVisible() && editor->sourceDocument()->isModified(),
+        QStringLiteral("Back protects a draft"));
+  for (const auto answer : {QMessageBox::Cancel, QMessageBox::Discard}) {
+    QTimer::singleShot(0, &window, [answer] {
+      if (auto *box = qobject_cast<QMessageBox *>(activeTestDialog()))
+        box->button(answer)->click();
+    });
+    discard->click();
+    check(editor->toPlainText().isEmpty() == (answer == QMessageBox::Discard),
+          QStringLiteral("only explicit discard clears a draft"));
+  }
+  check(window.close(), QStringLiteral("empty draft does not block close"));
 }
 
 void testInPaneGraphNavigation(const QString &settingsRoot) {
@@ -1225,6 +1359,12 @@ void testSearchPreview() {
                       QStringLiteral("Unsaved draft body") &&
                   editor->sourceTextCursor().position() == draftPosition,
               QStringLiteral("cancelling search preserves an unnamed draft"));
+        search->trigger();
+        input->setText(QStringLiteral("needle"));
+        sendKey(input, QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+        sendKey(input, QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        check(title->text().isEmpty() && editor->toPlainText() == "Unsaved draft body",
+              QStringLiteral("accepting search cannot discard an unnamed draft"));
       }
     }
     window.close();
@@ -2418,6 +2558,8 @@ int main(int argc, char **argv) {
                      settingsDir.path());
   AppTheme::apply(app, AppTheme::Id::Dark);
 
+  testSaveRecovery(false);
+  testSaveRecovery(true);
   testInPaneGraphNavigation(settingsDir.path());
   testLastNotePerVault();
   testLastClosedVault();

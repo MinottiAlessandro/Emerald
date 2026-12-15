@@ -53,6 +53,7 @@
 #include <QMenu>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -1414,7 +1415,11 @@ MainWindow::MainWindow(const QString &standalonePath, QWidget *parent)
     m_saveTimer = new QTimer(this);
     m_saveTimer->setSingleShot(true);
     m_saveTimer->setInterval(700);
-    connect(m_saveTimer, &QTimer::timeout, this, &MainWindow::saveCurrent);
+    connect(m_saveTimer, &QTimer::timeout, this, [this] {
+        // An unnamed draft can be edited before choosing a filename.
+        if (!m_currentPath.isEmpty() || !m_titleEdit->text().trimmed().isEmpty())
+            saveCurrent();
+    });
 
     // Watch the open note's file so edits from another program are noticed
     // instead of being silently overwritten by our buffer; watch the vault's
@@ -1438,13 +1443,13 @@ MainWindow::MainWindow(const QString &standalonePath, QWidget *parent)
         // here too, or it would stay stale until reopened.
         syncOpenNoteFromDisk();
     });
-    // A save fires a burst of file events (truncate, write, rename); coalesce
+    // A save can fire a burst of file events (write, rename). Coalesce
     // them so we read the file once it has settled, never mid-write.
     m_reloadTimer = new QTimer(this);
     m_reloadTimer->setSingleShot(true);
     m_reloadTimer->setInterval(150);
     connect(m_reloadTimer, &QTimer::timeout, this,
-            &MainWindow::syncOpenNoteFromDisk);
+            [this] { syncOpenNoteFromDisk(); });
     connect(m_editor, &MarkdownEditor::textChanged, this, [this] {
         if (!m_loading) {
             m_saveTimer->start();
@@ -1628,6 +1633,34 @@ void MainWindow::buildUi() {
     m_mobileEditorBar->hide();
     centerLayout->addWidget(m_mobileEditorBar);
 
+    // Keep recovery actions available without interrupting typing on each
+    // autosave. The failed command is canceled, never retried implicitly.
+    m_saveErrorBar = new QFrame(center);
+    m_saveErrorBar->setObjectName(QStringLiteral("saveErrorBar"));
+    auto *recovery = new QGridLayout(m_saveErrorBar);
+    m_saveErrorText = new QLabel(m_saveErrorBar);
+    m_saveErrorText->setTextFormat(Qt::PlainText);
+    m_saveErrorText->setWordWrap(true);
+    m_saveErrorText->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    recovery->addWidget(m_saveErrorText, 0, 0, 1, 4);
+    auto recoveryButton = [&](int column, const QString &name,
+                              const QString &text, auto slot) {
+        auto *button = new QToolButton(m_saveErrorBar);
+        button->setText(text);
+        button->setObjectName(name);
+        connect(button, &QToolButton::clicked, this, slot);
+        recovery->addWidget(button, 1, column);
+    };
+    recoveryButton(0, QStringLiteral("retrySave"), tr("Retry"),
+                   &MainWindow::saveCurrent);
+    recoveryButton(1, QStringLiteral("saveCopy"), tr("Save a Copy…"),
+                   &MainWindow::saveRecoveryCopy);
+    recoveryButton(2, QStringLiteral("discardEdits"), tr("Discard…"),
+                   &MainWindow::discardEdits);
+    recovery->setColumnStretch(3, 1);
+    m_saveErrorBar->hide();
+    centerLayout->addWidget(m_saveErrorBar);
+
     m_centerColumn = new QWidget(this);
     m_centerColumn->setObjectName(QStringLiteral("editorColumn"));
     auto *colLayout = new QVBoxLayout(m_centerColumn);
@@ -1779,7 +1812,8 @@ void MainWindow::buildUi() {
     m_searchPopup->setPreviewViewport(m_editor->viewport());
     connect(m_searchPopup, &SearchPopup::openRequested, this,
             [this](const QString &path, const QString &query) {
-                openNoteByPath(path);
+                if (!openNoteByPath(path))
+                    return;
                 const QStringList tokens = SearchIndex::tokenize(query);
                 if (!tokens.isEmpty())
                     m_editor->jumpToMatch(tokens.first());
@@ -2231,7 +2265,8 @@ bool MainWindow::clearAllMascots() {
     if (answer != QMessageBox::Yes)
         return false;
 
-    saveCurrent();
+    if (!saveCurrent())
+        return false;
     QSettings().setValue(QStringLiteral("mascotAuto"), false);
     QStringList failedPaths;
     const QStringList changed = m_vault->clearMascots(&failedPaths);
@@ -2324,7 +2359,8 @@ void MainWindow::updateMascotActions() {
 void MainWindow::openMascotGallery() {
     if (!m_vault)
         return;
-    saveCurrent(); // flush the open note so its first line reflects edits
+    if (!saveCurrent())
+        return;
 
     // Gather every note whose file starts with a mascot header line. No metadata
     // store — each seed lives in its own note, read straight off disk.
@@ -2415,7 +2451,7 @@ void MainWindow::buildActions() {
     // Build each action; addAction() on the window keeps its shortcut live
     // without a menubar. The menu itself is assembled in a fixed order below.
     auto make = [this](const QString &text, const QKeySequence &ks,
-                       void (MainWindow::*slot)()) {
+                       auto slot) {
         auto *a = new QAction(text, this);
         if (!ks.isEmpty())
             a->setShortcut(ks);
@@ -2731,7 +2767,10 @@ void MainWindow::setReadMode(bool enabled, bool persist) {
         if (m_titleEdit && !m_currentPath.isEmpty() &&
             m_titleEdit->text().trimmed() != m_currentTitle)
             renameCurrent(m_titleEdit->text());
-        saveCurrent();
+        if (!saveCurrent()) {
+            updateReadModeUi();
+            return;
+        }
     }
     m_readMode = enabled;
 
@@ -2876,7 +2915,8 @@ void MainWindow::updateSplitterHandleWidth() {
 void MainWindow::showMobileNotes() {
     if (!m_mobileLayout)
         return;
-    saveCurrent();
+    if (!saveCurrent())
+        return;
     m_mobileShowingNotes = true;
     updateMobileNavigationControls();
     applyMobileSplit();
@@ -2888,7 +2928,7 @@ void MainWindow::showMobileEditor() {
     if (!m_mobileLayout)
         return;
     if (m_activePage == PageLocation::Kind::Note && m_currentPath.isEmpty() &&
-        m_pendingNoteDir.isEmpty()) {
+        m_pendingNoteDir.isEmpty() && m_saveErrorBar->isHidden()) {
         showMobileNotes();
         return;
     }
@@ -3726,8 +3766,15 @@ void MainWindow::openManual() {
                    3000);
             return;
         }
-        const Note note = m_vault->createNote(title);
-        m_vault->write(note.path, manualText());
+        if (!saveCurrent())
+            return;
+        QString error;
+        const Note note = m_vault->createNoteIn(m_vault->root(), title,
+                                                manualText(), &error);
+        if (note.path.isEmpty()) {
+            notify(tr("Could not create the manual — %1").arg(error), 5000);
+            return;
+        }
         path = note.path;
         m_vault->scan();
         m_searchIndex.updateNote(note.path, note.title, manualText());
@@ -3907,7 +3954,8 @@ bool MainWindow::openStandaloneFile(const QString &path) {
     }
 
     captureCurrentPageState();
-    saveCurrent();
+    if (!saveCurrent())
+        return false;
     if (m_vault && m_graphPage)
         VaultSettings::setValue(m_vault->root(), QStringLiteral("graphState"),
                                 m_graphPage->savedState());
@@ -4111,7 +4159,8 @@ void MainWindow::openVault(const QString &path) {
     }
 
     captureCurrentPageState();
-    saveCurrent();
+    if (!saveCurrent())
+        return;
     if (m_vault && m_graphPage)
         VaultSettings::setValue(m_vault->root(), QStringLiteral("graphState"),
                                 m_graphPage->savedState());
@@ -4279,7 +4328,8 @@ void MainWindow::startIndexRebuild() {
                     guard->m_searchIndex = std::move(*builtSearch);
                     guard->m_linkGraphIndex = std::move(*builtGraph);
                     if (!guard->m_currentPath.isEmpty()) {
-                        const QString content = guard->m_editor->toPlainText();
+                        // The live editor may contain an uncommitted edit.
+                        const QString content = readNoteForIndex(guard->m_currentPath);
                         guard->m_searchIndex.updateNote(
                             guard->m_currentPath, guard->m_currentTitle,
                             content);
@@ -4439,11 +4489,11 @@ void MainWindow::markNoteMetaCurrent(const QString &path, const QString &title) 
     m_noteMeta.insert(path, noteFileMeta(note));
 }
 
-void MainWindow::openNoteByPath(
+bool MainWindow::openNoteByPath(
     const QString &path, bool record, bool saveBeforeOpen,
     std::optional<ReadScrollPosition> restorePosition) {
     if (!m_vault || path.isEmpty())
-        return;
+        return false;
     if (record && m_searchPreview)
         m_searchPopup->hide();
     // Selecting a heading in the current note is an in-page movement, not a
@@ -4452,7 +4502,7 @@ void MainWindow::openNoteByPath(
     if (m_activePage == PageLocation::Kind::Note && m_currentPath == path &&
         QFileInfo::exists(path)) {
         m_editor->setFocus();
-        return;
+        return true;
     }
     if (record)
         captureCurrentPageState();
@@ -4461,20 +4511,28 @@ void MainWindow::openNoteByPath(
         // nav history): drop dangling entries and bail, rather than read an
         // empty buffer and silently re-create the file on the next save.
         pruneHistory();
-        return;
+        return false;
     }
     // Remember where the caret sat in the note we're leaving, so returning to
     // it (e.g. via the backlink history) lands back at the same spot.
     if (!m_searchPreview && !m_currentPath.isEmpty() && m_currentPath != path)
         m_cursorPositions[m_currentPath] =
             m_editor->sourceTextCursor().position();
-    if (saveBeforeOpen)
-        saveCurrent();
+    if (saveBeforeOpen && !saveCurrent()) {
+        selectInTree(m_currentPath);
+        return false;
+    }
+    QString error;
+    const QString body = m_vault->read(path, &error);
+    if (!error.isEmpty()) {
+        selectInTree(m_currentPath);
+        notify(tr("Could not open %1 — %2").arg(path, error), 5000);
+        return false;
+    }
 
     m_editor->clearFolds(); // the previous note's folds would dangle once its
                             // content is replaced below — drop them first
     m_loading = true;
-    const QString body = m_vault->read(path);
     m_editor->setImagePaths(QFileInfo(path).absolutePath(), m_vault->root());
     m_editor->setPlainText(body);
     m_editor->sourceDocument()->setModified(false);
@@ -4537,6 +4595,7 @@ void MainWindow::openNoteByPath(
     refreshMascot(); // mirror this note's inline seed (the editor parsed it on load)
     if (m_mobileLayout)
         showMobileEditor();
+    return true;
 }
 
 void MainWindow::showNotePage() {
@@ -4571,8 +4630,8 @@ void MainWindow::showGraphView(bool local, const QString &rootPath, bool record,
         m_searchPopup->hide();
     if (record)
         captureCurrentPageState();
-    if (saveBeforeOpen)
-        saveCurrent();
+    if (saveBeforeOpen && !saveCurrent())
+        return;
 
     const QString root = local ? (rootPath.isEmpty() ? m_currentPath : rootPath)
                                : QString();
@@ -4627,12 +4686,11 @@ void MainWindow::renameCurrent(const QString &rawTitle) {
         return;
     }
 
+    if (!saveCurrent()) {
+        revertField();
+        return;
+    }
     if (m_standaloneMode) {
-        saveCurrent();
-        if (m_editor->sourceDocument()->isModified()) {
-            revertField();
-            return; // the failed save already reported its error
-        }
         const QFileInfo oldInfo(m_currentPath);
         const QString newPath = QDir(oldInfo.absolutePath())
                                     .filePath(newTitle + QLatin1Char('.') +
@@ -4672,7 +4730,6 @@ void MainWindow::renameCurrent(const QString &rawTitle) {
         return;
     }
 
-    saveCurrent(); // flush the body before the file moves
     const QString oldTitle = m_currentTitle;
     const QString oldPath = m_currentPath;
     const QString newPath = m_vault->renameNote(oldPath, newTitle);
@@ -4716,51 +4773,139 @@ void MainWindow::renameCurrent(const QString &rawTitle) {
     notify(tr("Renamed to “%1”").arg(newTitle), 3000);
 }
 
-void MainWindow::saveCurrent() {
-    if (m_standaloneMode) {
-        if (m_currentPath.isEmpty() || m_fileReadOnly ||
-            !m_editor->sourceDocument()->isModified())
-            return;
-        const QString content = m_editor->toPlainText();
-        const quint64 fingerprint = contentFingerprint(content);
-        if (fingerprint == m_lastSavedFingerprint) {
-            m_editor->sourceDocument()->setModified(false);
-            return;
-        }
-        QString error;
-        if (!StandaloneFile::save(m_standaloneDocument, content, &error)) {
-            notify(tr("Could not save this file: %1").arg(error), 5000);
-            return;
-        }
-        m_standaloneDocument.content = content;
-        m_lastSavedFingerprint = fingerprint;
-        m_editor->sourceDocument()->setModified(false);
-        watchCurrent(); // QSaveFile replaces the inode; follow the new one
+void MainWindow::saveRecoveryCopy() {
+    if (m_recovering)
+        return;
+    QScopedValueRollback<bool> guard(m_recovering, true);
+    QFileDialog picker(this);
+    picker.setOption(QFileDialog::DontUseNativeDialog);
+    picker.setWindowTitle(tr("Save a Copy"));
+    picker.setNameFilter(tr("Markdown files (*.md *.markdown)"));
+    picker.setAcceptMode(QFileDialog::AcceptSave);
+    picker.setDefaultSuffix(QStringLiteral("md"));
+    // Copies always require an unused name. No overwrite confirmation applies.
+    picker.setOption(QFileDialog::DontConfirmOverwrite);
+    picker.selectFile(tr("%1 copy.md").arg(
+        m_currentTitle.isEmpty() ? tr("Untitled") : m_currentTitle));
+    if (DialogUtils::run(picker) != QDialog::Accepted)
+        return;
+    const QString path = picker.selectedFiles().value(0);
+    if (path.isEmpty())
+        return;
+    const QString text = m_editor->toPlainText();
+    const QByteArray bytes = m_standaloneMode
+        ? StandaloneFile::serialize(m_standaloneDocument, text)
+        : text.toUtf8();
+    QString error;
+    if (!Vault::writeNewFile(path, bytes, &error)) {
+        notify(tr("Could not save copy — choose a new filename. %1").arg(error), 5000);
         return;
     }
-    if (!m_vault)
+    // A copy must never mark the original as saved.
+    notify(tr("Copy saved to %1. The original still has unsaved changes.").arg(path),
+           5000);
+}
+
+void MainWindow::discardEdits() {
+    if (m_recovering)
         return;
-    if (m_currentPath.isEmpty()) {
-        // Untitled buffer: a save creates the note, but only once it has a
-        // valid, unused title — with no title we save nothing at all.
-        const QString title = m_titleEdit->text().trimmed();
-        if (!Vault::isValidTitle(title))
-            return;
-        if (!m_vault->pathForTitle(title).isEmpty()) {
-            notify(tr("A note named “%1” already exists").arg(title), 3000);
-            return;
+    QScopedValueRollback<bool> guard(m_recovering, true);
+    const QString before = m_editor->toPlainText();
+    const QString title = m_titleEdit->text();
+    const QString path = m_currentPath;
+    const QFileInfo original(path);
+    const bool unavailable = !path.isEmpty() &&
+                             (!original.isFile() || !original.isReadable());
+    const bool restoreDraft = m_searchPreview && m_searchPreview->restorePending;
+    const QString prompt = unavailable && !restoreDraft
+        ? tr("The original file is unavailable. Discard the unsaved changes "
+             "and close this window?")
+        : tr("Discard the unsaved changes to this note?");
+    if (DialogUtils::question(this, tr("Discard changes"), prompt,
+                              QMessageBox::Discard | QMessageBox::Cancel,
+                              QMessageBox::Cancel) != QMessageBox::Discard)
+        return;
+    // The confirmation is non-modal. Never discard newer edits.
+    if (path != m_currentPath || before != m_editor->toPlainText() ||
+        title != m_titleEdit->text())
+        return;
+    if (restoreDraft) {
+        m_saveErrorBar->hide();
+        restoreSearchOrigin();
+        return;
+    }
+    if (unavailable) {
+        m_editor->sourceDocument()->setModified(false);
+        m_recovering = false;
+        close();
+        return;
+    }
+    if (!m_currentPath.isEmpty()) {
+        syncOpenNoteFromDisk(true);
+        return;
+    }
+    m_loading = true;
+    m_editor->clear();
+    m_editor->sourceDocument()->setModified(false);
+    m_titleEdit->clear();
+    m_loading = false;
+    m_saveErrorBar->hide();
+    m_titleEdit->setFocus();
+}
+
+bool MainWindow::saveCurrent() {
+    if (m_recovering)
+        return false;
+    m_saveTimer->stop();
+    QString error;
+    if (trySaveCurrent(error)) {
+        m_saveErrorBar->hide();
+        if (m_searchPreview && m_searchPreview->restorePending) {
+            // The previewed note has finally saved. Restore the original
+            // draft before allowing another navigation or close.
+            restoreSearchOrigin();
+            return false;
         }
-        QString dir = m_pendingNoteDir;
-        if (dir.isEmpty() || !QDir(dir).exists())
-            dir = defaultNoteDirectory();
-        const Note note = m_vault->createNoteIn(dir, title);
-        if (note.path.isEmpty())
-            return;
+        return true;
+    }
+
+    const QString path = QDir::toNativeSeparators(m_currentPath);
+    if (!path.isEmpty() && !error.contains(path) && !error.contains(m_currentPath))
+        error = tr("%1 — %2").arg(path, error);
+    m_saveErrorText->setText(tr("Changes not saved — %1").arg(error));
+    m_saveErrorBar->show();
+    if (m_mobileLayout && m_mobileShowingNotes)
+        showMobileEditor();
+    return false;
+}
+
+bool MainWindow::trySaveCurrent(QString &error) {
+    if (!hasDocumentSession())
+        return true;
+
+    if (!m_standaloneMode && m_currentPath.isEmpty()) {
+        const QString title = m_titleEdit->text().trimmed();
+        const QString content = m_editor->toPlainText();
+        if (title.isEmpty() && content.isEmpty())
+            return true;
+        if (!Vault::isValidTitle(title)) {
+            error = tr("Enter a valid note title to save.");
+            return false;
+        }
+        if (!m_vault->pathForTitle(title).isEmpty()) {
+            error = tr("A note named “%1” already exists.").arg(title);
+            return false;
+        }
+        const QString dir = m_pendingNoteDir.isEmpty() ? defaultNoteDirectory()
+                                                      : m_pendingNoteDir;
+        const Note note = m_vault->createNoteIn(dir, title, content, &error);
+        if (note.path.isEmpty()) {
+            error = tr("Could not create %1.md in %2 — %3").arg(title, dir, error);
+            return false;
+        }
         m_currentPath = note.path;
         m_currentTitle = title;
         m_pendingNoteDir.clear();
-        const QString content = m_editor->toPlainText();
-        m_vault->write(note.path, content);
         m_lastSavedFingerprint = contentFingerprint(content);
         m_editor->sourceDocument()->setModified(false);
         m_vault->scan();
@@ -4778,26 +4923,40 @@ void MainWindow::saveCurrent() {
         pushHistory({PageLocation::Kind::Note, note.path});
         updateNavActions();
         notify(tr("Created “%1”").arg(title), 2000);
-        return;
+        return true;
     }
+
     if (!m_editor->sourceDocument()->isModified())
-        return;
+        return true;
     const QString content = m_editor->toPlainText();
     const quint64 fingerprint = contentFingerprint(content);
     if (fingerprint == m_lastSavedFingerprint) {
         m_editor->sourceDocument()->setModified(false);
-        return; // nothing new to flush; avoid a self-triggered watcher event
+        return true;
     }
-    m_vault->write(m_currentPath, content);
+
+    if (m_standaloneMode) {
+        if (!StandaloneFile::save(m_standaloneDocument, content, &error))
+            return false;
+        m_standaloneDocument.content = content;
+    } else if (!m_vault->write(m_currentPath, content, &error)) {
+        return false;
+    }
+
+    // Only a committed save can clear the reload guard or publish new text.
     m_lastSavedFingerprint = fingerprint;
     m_editor->sourceDocument()->setModified(false);
-    m_searchIndex.updateNote(m_currentPath, m_currentTitle, content);
-    m_linkGraphIndex.updateNote(m_currentPath, m_currentTitle, content);
-    refreshGraphPage();
-    markNoteMetaCurrent(m_currentPath, m_currentTitle);
-    if (auto *model = static_cast<NoteTreeModel *>(m_noteTreeModel))
-        model->updateModificationTime(
-            m_currentPath, QFileInfo(m_currentPath).lastModified());
+    watchCurrent(); // atomic replacement changes the inode
+    if (m_vault) {
+        m_searchIndex.updateNote(m_currentPath, m_currentTitle, content);
+        m_linkGraphIndex.updateNote(m_currentPath, m_currentTitle, content);
+        refreshGraphPage();
+        markNoteMetaCurrent(m_currentPath, m_currentTitle);
+        if (auto *model = static_cast<NoteTreeModel *>(m_noteTreeModel))
+            model->updateModificationTime(
+                m_currentPath, QFileInfo(m_currentPath).lastModified());
+    }
+    return true;
 }
 
 // Watch only the note that's currently open; drop whatever we watched before.
@@ -4854,7 +5013,7 @@ void MainWindow::onFileChanged(const QString &path) {
 
 // Reconcile the open note with disk. Adopt new contents only when we have no
 // unsaved edits; never clobber the user's buffer.
-void MainWindow::syncOpenNoteFromDisk() {
+void MainWindow::syncOpenNoteFromDisk(bool discard) {
     if (!hasDocumentSession() || m_currentPath.isEmpty())
         return;
 
@@ -4879,10 +5038,15 @@ void MainWindow::syncOpenNoteFromDisk() {
         }
         disk = standaloneDisk.content;
     } else {
-        disk = m_vault->read(m_currentPath);
+        QString error;
+        disk = m_vault->read(m_currentPath, &error);
+        if (!error.isEmpty()) {
+            notify(tr("Could not reload this note — %1").arg(error), 5000);
+            return;
+        }
     }
     const quint64 diskFingerprint = contentFingerprint(disk);
-    if (diskFingerprint == m_lastSavedFingerprint) {
+    if (!discard && diskFingerprint == m_lastSavedFingerprint) {
         // A standalone file can change BOM/newline convention without changing
         // its visible text. Adopt that serialization metadata so a later edit
         // does not undo the external format-only change.
@@ -4894,7 +5058,7 @@ void MainWindow::syncOpenNoteFromDisk() {
         return; // our own write, or no real change
     }
 
-    if (m_editor->sourceDocument()->isModified()) {
+    if (!discard && m_editor->sourceDocument()->isModified()) {
         if (contentFingerprint(m_editor->toPlainText()) == m_lastSavedFingerprint) {
             m_editor->sourceDocument()->setModified(false);
         } else {
@@ -4916,6 +5080,7 @@ void MainWindow::syncOpenNoteFromDisk() {
     m_editor->setPlainText(disk);
     m_editor->sourceDocument()->setModified(false);
     m_loading = false;
+    m_saveErrorBar->hide();
     m_lastSavedFingerprint = diskFingerprint;
     if (m_standaloneMode) {
         m_standaloneDocument = std::move(standaloneDisk);
@@ -4938,7 +5103,8 @@ void MainWindow::syncOpenNoteFromDisk() {
         m_editor->restoreReadScrollPosition(*readPosition);
         m_readScrollPositions.insert(m_currentPath, *readPosition);
     }
-    notify(tr("Reloaded — changed on disk"), 3000);
+    notify(discard ? tr("Unsaved changes discarded")
+                   : tr("Reloaded — changed on disk"), 3000);
 }
 
 QString MainWindow::defaultNoteDirectory() const {
@@ -4995,6 +5161,8 @@ void MainWindow::onLinkClicked(const QString &destination) {
                 notify(tr("“%1” is not a valid note name").arg(target), 3000);
                 return;
             }
+            if (!saveCurrent())
+                return;
             const Note note =
                 m_vault->createNoteIn(defaultNoteDirectory(), target);
             if (note.path.isEmpty()) {
@@ -5012,7 +5180,8 @@ void MainWindow::onLinkClicked(const QString &destination) {
             refreshTree();
             path = note.path;
         }
-        openNoteByPath(path);
+        if (!openNoteByPath(path))
+            return;
     }
     if (heading.isEmpty())
         return;
@@ -5032,41 +5201,39 @@ void MainWindow::onLinkClicked(const QString &destination) {
 }
 
 void MainWindow::navigateBack() {
+    if (m_searchPreview)
+        m_searchPopup->hide();
     captureCurrentPageState();
+    if (!saveCurrent())
+        return;
     if (hasUnsavedDraft()) {
         if (m_histIndex >= 0 && m_histIndex < m_history.size())
-            openHistoryLocation(m_history.at(m_histIndex), false);
-        return;
-    }
-    if (m_histIndex > 0) {
+            openHistoryLocation(m_history.at(m_histIndex));
+    } else if (m_histIndex > 0) {
         --m_histIndex;
         openHistoryLocation(m_history.at(m_histIndex));
     }
 }
 
 void MainWindow::navigateForward() {
+    if (m_searchPreview)
+        m_searchPopup->hide();
     captureCurrentPageState();
-    if (hasUnsavedDraft()) {
-        if (m_histIndex >= 0 && m_histIndex < m_history.size() - 1) {
-            ++m_histIndex;
-            openHistoryLocation(m_history.at(m_histIndex), false);
-        }
+    if (!saveCurrent())
         return;
-    }
     if (m_histIndex >= 0 && m_histIndex < m_history.size() - 1) {
         ++m_histIndex;
         openHistoryLocation(m_history.at(m_histIndex));
     }
 }
 
-void MainWindow::openHistoryLocation(const PageLocation &location,
-                                     bool saveBeforeOpen) {
+void MainWindow::openHistoryLocation(const PageLocation &location) {
+    // All callers save before moving the history index or restoring a preview.
     if (location.kind == PageLocation::Kind::Note)
-        openNoteByPath(location.path, false, saveBeforeOpen,
-                       location.readScrollPosition);
+        openNoteByPath(location.path, false, false, location.readScrollPosition);
     else {
         showGraphView(location.kind == PageLocation::Kind::LocalGraph,
-                      location.path, false, saveBeforeOpen);
+                      location.path, false, false);
         if (m_graphPage && !location.viewState.isEmpty())
             m_graphPage->restoreSessionState(location.viewState);
     }
@@ -5223,10 +5390,10 @@ void MainWindow::selectInTree(const QString &path) {
 void MainWindow::beginSearchPreview() {
     if (!m_vault || !m_editor)
         return;
+    if (m_searchPreview && m_searchPreview->restorePending)
+        return;
     if (m_searchPreview)
         finishSearchPreview(false);
-    if (!m_currentPath.isEmpty())
-        saveCurrent();
     m_editor->stopSmoothScroll();
     captureCurrentPageState();
     SearchPreview state;
@@ -5260,8 +5427,16 @@ void MainWindow::previewSearchMatch(const QString &path, int position,
                                     int length) {
     if (!m_searchPreview || !m_vault || !QFileInfo::exists(path))
         return;
+    // The popup is non-modal. Do not replace a draft edited since it opened.
+    if (m_currentPath.isEmpty() &&
+        (m_editor->toPlainText() != m_searchPreview->draftText ||
+         m_titleEdit->text() != m_searchPreview->draftTitle)) {
+        m_searchPopup->hide();
+        return;
+    }
+    if (!openNoteByPath(path, false, !m_currentPath.isEmpty()))
+        return;
     m_searchPreview->previewed = true;
-    openNoteByPath(path, false, !m_currentPath.isEmpty());
     if (m_currentPath == path) {
         m_editor->revealSourceMatch(position, length);
         positionSearchPreview();
@@ -5279,57 +5454,83 @@ void MainWindow::positionSearchPreview() {
 }
 
 void MainWindow::finishSearchPreview(bool accept) {
-    if (!m_searchPreview)
+    if (!m_searchPreview || m_searchPreview->restorePending)
         return;
-    const SearchPreview state = *m_searchPreview;
-    if (accept && state.previewed) {
+    const bool draft = !m_searchPreview->draftText.isEmpty() ||
+                       !m_searchPreview->draftTitle.trimmed().isEmpty();
+    if (!m_searchPreview->previewed) {
+        m_searchPreview.reset();
+    } else if (accept && !draft) {
         m_searchPreview.reset();
         pushHistory({PageLocation::Kind::Note, m_currentPath});
         VaultSettings::setValue(
             m_vault->root(), QStringLiteral("lastNote"),
             QDir(m_vault->root()).relativeFilePath(m_currentPath));
-    } else if (state.previewed) {
-        if (!state.notePath.isEmpty()) {
-            openNoteByPath(state.notePath, false, true);
-        } else {
-            saveCurrent();
-            m_loading = true;
-            m_editor->clearFolds();
-            m_editor->setPlainText(state.draftText);
-            m_editor->setImagePaths(state.draftDirectory, m_vault->root());
-            m_editor->sourceDocument()->setModified(state.draftModified);
-            m_currentPath.clear();
-            m_currentTitle.clear();
-            m_pendingNoteDir = state.draftDirectory;
-            const QSignalBlocker titleSignals(m_titleEdit);
-            m_titleEdit->setText(state.draftTitle);
-            m_loading = false;
-            watchCurrent();
-            showNotePage();
-            selectInTree(QString());
-            setWindowTitle(QStringLiteral("Emerald — New Note"));
-        }
-        m_editor->restoreFoldedSourcePositions(state.folds);
-        QTextCursor cursor(m_editor->sourceDocument());
-        const int end = m_editor->sourceDocument()->characterCount() - 1;
-        cursor.setPosition(qBound(0, state.anchor, end));
-        cursor.setPosition(qBound(0, state.position, end),
-                           QTextCursor::KeepAnchor);
-        m_editor->setSourceTextCursor(cursor);
-        m_editor->restoreReadScrollPosition(state.scroll);
-        m_editor->horizontalScrollBar()->setValue(state.horizontalScroll);
-        if (state.page.kind != PageLocation::Kind::Note)
-            openHistoryLocation(state.page, false);
-        m_searchPreview.reset();
+    } else if (saveCurrent()) {
+        restoreSearchOrigin();
+        if (accept && draft)
+            saveCurrent(); // explain why the unnamed draft cannot be left
+    } else if (draft) {
+        // The user edited the preview itself and that save failed. Keep
+        // both buffers until they resolve the error.
+        m_searchPreview->restorePending = true;
     } else {
         m_searchPreview.reset();
     }
     updateNavActions();
 }
 
+void MainWindow::restoreSearchOrigin() {
+    const SearchPreview state = *m_searchPreview;
+    if (!state.notePath.isEmpty()) {
+        if (!openNoteByPath(state.notePath, false, false)) {
+            m_searchPreview.reset();
+            return;
+        }
+    } else {
+        m_loading = true;
+        m_editor->clearFolds();
+        m_editor->setPlainText(state.draftText);
+        m_editor->setImagePaths(state.draftDirectory, m_vault->root());
+        m_editor->sourceDocument()->setModified(state.draftModified);
+        m_currentPath.clear();
+        m_currentTitle.clear();
+        m_pendingNoteDir = state.draftDirectory;
+        m_lastSavedFingerprint = 0;
+        const QSignalBlocker titleSignals(m_titleEdit);
+        m_titleEdit->setText(state.draftTitle);
+        m_loading = false;
+        watchCurrent();
+        showNotePage();
+        selectInTree(QString());
+        setWindowTitle(QStringLiteral("Emerald — New Note"));
+    }
+    m_editor->restoreFoldedSourcePositions(state.folds);
+    QTextCursor cursor(m_editor->sourceDocument());
+    const int end = m_editor->sourceDocument()->characterCount() - 1;
+    cursor.setPosition(qBound(0, state.anchor, end));
+    cursor.setPosition(qBound(0, state.position, end),
+                       QTextCursor::KeepAnchor);
+    m_editor->setSourceTextCursor(cursor);
+    m_editor->restoreReadScrollPosition(state.scroll);
+    m_editor->horizontalScrollBar()->setValue(state.horizontalScroll);
+    if (state.page.kind != PageLocation::Kind::Note)
+        openHistoryLocation(state.page);
+    m_searchPreview.reset();
+    updateNavActions();
+}
+
 void MainWindow::openSearch() {
-    if (m_vault)
-        m_searchPopup->showCentered(false);
+    if (!m_vault)
+        return;
+    if (m_searchPreview)
+        m_searchPopup->hide();
+    if (m_recovering)
+        return;
+    if ((!m_currentPath.isEmpty() || !m_titleEdit->text().trimmed().isEmpty()) &&
+        !saveCurrent())
+        return;
+    m_searchPopup->showCentered(false);
 }
 
 void MainWindow::openNoteIndex() {
@@ -5357,7 +5558,8 @@ void MainWindow::openBrokenLinks() {
 
     // Flush the active buffer and refresh the vault listing so the report is a
     // snapshot of what the user currently sees, including outside file edits.
-    saveCurrent();
+    if (!saveCurrent())
+        return;
     rescanVaultIncremental();
 
     const QVector<Vault::BrokenLink> issues = m_vault->brokenLinks();
@@ -5382,7 +5584,8 @@ void MainWindow::openBrokenLinks() {
 
 void MainWindow::openBrokenLinkSource(const QString &path, int position,
                                       int length) {
-    openNoteByPath(path);
+    if (!openNoteByPath(path))
+        return;
     const int documentEnd =
         qMax(0, m_editor->sourceDocument()->characterCount() - 1);
     const int start = qBound(0, position, documentEnd);
@@ -6032,7 +6235,10 @@ void MainWindow::newNoteIn(const QString &dir) {
         return;
     if (!m_vault)
         return;
-    saveCurrent();
+    if (m_searchPreview)
+        m_searchPopup->hide();
+    if (!saveCurrent())
+        return;
 
     m_currentPath.clear();
     m_currentTitle.clear();
@@ -6165,7 +6371,10 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
     }
 
-    saveCurrent();
+    if (!saveCurrent()) {
+        event->ignore();
+        return;
+    }
     if (m_vault && m_graphPage)
         VaultSettings::setValue(m_vault->root(), QStringLiteral("graphState"),
                                 m_graphPage->savedState());

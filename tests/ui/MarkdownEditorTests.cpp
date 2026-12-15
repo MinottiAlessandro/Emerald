@@ -296,6 +296,65 @@ int main(int argc, char **argv) {
         checkCanScrollPastLastLine(scrollEditor, QStringLiteral("Read Mode"));
     }
 
+    // Measure changes to the installed document, not wall time. Reformatting
+    // every cell of an already expanded table used to trigger a full table
+    // layout for each cell on every switch into Read Mode.
+    {
+        MarkdownEditor tables;
+        tables.resize(820, 540);
+        tables.show();
+        QString source = QStringLiteral(
+            "# Results\n| Name | Score | Details |\n| --- | --- | --- |\n");
+        for (int i = 0; i < 40; ++i)
+            source += QStringLiteral("| **Row %1** | 10 | A longer description |\n").arg(i);
+        source += QStringLiteral("# Next\n~~unchanged~~");
+        tables.setPlainText(source);
+        settleLayout(tables, tables.document()->lastBlock());
+        int changes = 0;
+        QObject::connect(&tables, &QTextEdit::textChanged, &tables,
+                         [&changes] { ++changes; });
+        tables.setReadMode(true);
+        check(changes < 5,
+              QStringLiteral("installing an expanded table should not rewrite "
+                             "its cells (%1 changes)").arg(changes));
+        auto tableVisible = [&tables](bool visible) {
+            const QTextBlock cell = MarkdownReadRenderer::blockForSourceBlock(
+                tables.document(), 1);
+            QTextTable *table = QTextCursor(cell).currentTable();
+            return table && cell.isVisible() == visible &&
+                   (table->format().border() > 0) == visible &&
+                   (table->cellAt(40, 2).format().background().style() !=
+                    Qt::NoBrush) == visible;
+        };
+        check(tableVisible(true), QStringLiteral("table starts expanded"));
+        changes = 0;
+        tables.restoreFoldedSourcePositions({0});
+        check(tableVisible(false) && changes < 5,
+              QStringLiteral("collapsing a table batches its formatting"));
+        tables.setReadMode(false);
+        check(!tables.document()->findBlockByNumber(1).isVisible(),
+              QStringLiteral("source inherits the collapsed section"));
+        tables.setReadMode(true);
+        check(tableVisible(false), QStringLiteral("table stays collapsed after switching"));
+        tables.restoreFoldedSourcePositions({});
+        check(tableVisible(true), QStringLiteral("removing the last fold restores the table"));
+        tables.setReadMode(false);
+        check(tables.document()->findBlockByNumber(1).isVisible() &&
+                  highlighterFormatAt(tables.document()->lastBlock(), 3).fontStrikeOut() &&
+                  tables.toPlainText() == source,
+              QStringLiteral("returning to Edit restores visibility and keeps syntax formats"));
+        const qreal oldSize = highlighterFormatAt(tables.document()->firstBlock(), 3)
+                                  .fontPointSize();
+        tables.setReadMode(true);
+        QFont larger = tables.font();
+        larger.setPointSize(24);
+        tables.applyFont(larger);
+        tables.setReadMode(false);
+        check(highlighterFormatAt(tables.document()->firstBlock(), 3).fontPointSize() >
+                  oldSize,
+              QStringLiteral("a font change in Read Mode refreshes source headings"));
+    }
+
     // Both vault-search jumps and Find in Note use the same centred-match path.
     // The deferred second pass covers the layout transition after a match is
     // selected, while keeping the first positioning immediate.

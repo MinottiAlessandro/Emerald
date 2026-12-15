@@ -137,6 +137,27 @@ QLabel#versionLabel {
     padding-right: 4px;
 }
 
+QFrame#saveErrorBar {
+    background: #101113;
+    border-bottom: 1px solid #f0a34a;
+}
+QFrame#saveErrorBar QLabel {
+    background: transparent;
+    color: #f0a34a;
+}
+QFrame#saveErrorBar QToolButton {
+    background: #18241e;
+    color: #d7eee2;
+    border: 1px solid #315140;
+    border-radius: 5px;
+    padding: 4px 8px;
+}
+QFrame#saveErrorBar QToolButton:hover,
+QFrame#saveErrorBar QToolButton:focus {
+    background: #1f4733;
+    border-color: #2bbf74;
+}
+
 QWidget#mobileEditorBar {
     background: #101113;
 }

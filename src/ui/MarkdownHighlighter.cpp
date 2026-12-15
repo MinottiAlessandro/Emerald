@@ -289,8 +289,29 @@ void MarkdownHighlighter::rehighlightAround(int blockNumber) {
 void MarkdownHighlighter::setBaseSize(double pt) {
     if (pt > 0 && !qFuzzyCompare(pt, m_baseSize)) {
         m_baseSize = pt;
-        if (!m_suspended)
+        if (m_suspended)
+            m_highlightPending = true;
+        else
             rehighlight();
+    }
+}
+
+void MarkdownHighlighter::resume() {
+    m_suspended = false;
+    if (m_highlightPending) {
+        m_highlightPending = false;
+        rehighlight();
+    } else {
+        // The viewport or local image sizes can change independently of text.
+        refreshImageBlocks();
+    }
+}
+
+void MarkdownHighlighter::refreshImageBlocks() {
+    for (QTextBlock block = document()->firstBlock(); block.isValid();
+         block = block.next()) {
+        if (block.text().contains(QLatin1Char('!')))
+            rehighlightBlock(block);
     }
 }
 
@@ -960,6 +981,7 @@ void MarkdownHighlighter::applyMath(const QString &text, QList<bool> &consumed,
 
 void MarkdownHighlighter::highlightBlock(const QString &sourceText) {
     if (m_suspended) {
+        m_highlightPending = true;
         setCurrentBlockState(StateNormal);
         return;
     }

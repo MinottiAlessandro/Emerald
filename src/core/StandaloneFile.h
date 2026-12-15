@@ -17,6 +17,7 @@ struct Document {
 
 bool hasMarkdownExtension(const QString &path);
 bool load(const QString &path, Document *document, QString *error = nullptr);
+QByteArray serialize(const Document &document, const QString &content);
 bool save(const Document &document, const QString &content,
           QString *error = nullptr);
 

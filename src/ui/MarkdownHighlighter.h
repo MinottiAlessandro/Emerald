@@ -67,10 +67,11 @@ public:
     // Refresh cached text formats after the application palette changes.
     void applyTheme();
 
-    // Read Mode keeps the Markdown source authoritative but hidden. Suspend
-    // parsing while notes are replaced there; resuming followed by rehighlight
-    // restores the complete live-preview formatting before Edit Mode is shown.
-    void setSuspended(bool suspended) { m_suspended = suspended; }
+    // Keep source formats across a visit to Read Mode. Rebuild them on
+    // return only if we skipped highlighting while the source was hidden.
+    void suspend() { m_suspended = true; }
+    void resume();
+    void refreshImageBlocks();
 
 protected:
     void highlightBlock(const QString &text) override;
@@ -189,6 +190,7 @@ private:
     bool m_hasSelection = false;
     double m_baseSize = 12.0;
     bool m_suspended = false;
+    bool m_highlightPending = false;
     class SpellChecker *m_spellChecker = nullptr;
     MarkdownImage::References m_imageReferences;
     std::function<QSizeF(const MarkdownImage::Image &)> m_inlineImageSizer;

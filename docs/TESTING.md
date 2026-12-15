@@ -262,6 +262,17 @@ move the caret back onto the line, confirm the raw markers reappear.
 ## 14. Persistence & external edits
 - [ ] Edits autosave (debounced) — re-open the note, changes are there.
 - [ ] **Save now** (`Ctrl+S`).
+- [ ] In a disposable vault, make a note read-only, edit it and wait for autosave.
+      The recovery bar stays visible. Check that the old file is intact and that
+      switching notes, previewing search results or closing cannot lose the edit.
+- [ ] Use **Save a Copy** with a fresh name. The copy contains the full edit,
+      the original is unchanged, and the recovery bar stays open.
+- [ ] Restore write access. **Retry** saves without another keystroke. Reopen
+      the note, then edit it externally and verify that the watcher still works.
+- [ ] Type in a new note before giving it a title. Back and Close keep the draft.
+      Canceling **Discard** keeps the text. Confirming it clears the draft.
+- [ ] Repeat the failed-save and close checks for a standalone file. Verify
+      that a recovery copy preserves its original BOM and line endings.
 - [ ] Edit a note's file outside the app — Emerald detects it and reloads.
 - [ ] **Create** a `.md` file in the vault with another program — it appears in the sidebar tree without reopening the vault. ◆
 - [ ] **Delete** a note's file externally — it vanishes from the tree. ◆
