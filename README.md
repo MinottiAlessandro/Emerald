@@ -4,6 +4,10 @@
 
 # Emerald
 
+<p align="center">
+  <img src="docs/made-with-ai.svg" alt="Made with AI" width="168" height="38">
+</p>
+
 **A tiny, fast, Obsidian-style Markdown notes app.**
 
 Plain `.md` files · inline live preview · local spell check · Linux · macOS · Windows
@@ -28,16 +32,18 @@ Plain `.md` files · inline live preview · local spell check · Linux · macOS 
 
 ## Emerald at a glance
 
+<p align="center">Preview of <a href="https://github.com/MinottiAlessandro/Emerald/releases/tag/v2.3.2-dev.3">Emerald 2.3.2-dev.3</a> on Linux</p>
+
 <p align="center">
-  <img src="docs/screenshots/read-mode-overview.png" alt="Emerald displaying a Markdown note in Read Mode with a callout, tasks, nested lists, a rendered table, highlighted text, math, code and wiki links" width="100%">
+  <img src="docs/screenshots/read-mode-overview.png" alt="Tre Cime at Dawn in Emerald’s Read Mode, showing a highlighted sunrise time, a photography tip, an exposure table, and a checklist" width="100%">
   <br>
-  <sub>Read Mode turns plain Markdown into a focused view with callouts, tasks, tables, math, code, wiki links, and more.</sub>
+  <sub><strong>Read Mode</strong> displays wiki links, highlights, callouts, tables, and tasks in a Markdown note.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/graph-view.png" alt="Emerald Graph View showing the links between notes in a vault" width="100%">
+  <img src="docs/screenshots/graph-view.png" alt="Emerald’s Graph View with Tre Cime at Dawn selected among the 28 notes in the Field Notes vault" width="100%">
   <br>
-  <sub>Explore the whole vault—or a note's local neighborhood—in the same workspace with Graph View.</sub>
+  <sub><strong>Graph View</strong> shows how the same note connects to the rest of the vault.</sub>
 </p>
 
 ---
