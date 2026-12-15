@@ -81,14 +81,11 @@ Metrics:
 - `editor_switch_read_wiki_dense_note`: the same replacement with 2,000 rendered
   wiki links, guarding the link-navigation path against live-layout regressions.
 - `math_measure_and_paint`: repeated formula measure/paint loop.
-- `mascot_render_unique_500`: render 500 different deterministic mascot pixmaps.
-- `mascot_render_repeated_500`: render the same mascot 500 times to measure cache reuse.
 - `rss_start_current`: resident memory after the benchmark creates `QApplication`.
 - `rss_after_rebuild` / `rss_final`: observed peak RSS, using the higher value
   of the platform peak and the benchmark's own current-RSS snapshots.
 - `rss_after_scan_current`, `rss_after_rebuild_current`,
-  `rss_after_search_current`, `rss_after_editor_current`,
-  `rss_after_mascot_current`: current resident memory snapshots after each
+  `rss_after_search_current`, `rss_after_editor_current`: current resident memory snapshots after each
   major phase, where the platform exposes it.
 - `rss_search_rebuild_delta`: current resident memory added by full search
   indexing, measured from just before to just after `search_rebuild`.

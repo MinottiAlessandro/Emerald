@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     SearchIndex index;
     const QString source =
-        QStringLiteral("<!-- mascot: 123 -->\n<!-- needle hidden -->\n"
+        QStringLiteral("<!-- private: 123 -->\n<!-- needle hidden -->\n"
                        "café 😀 needle and needle\nneedles\nneedle");
     index.updateNote(QStringLiteral("/Alpha.md"), QStringLiteral("Alpha"),
                      source);
@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
                          "without grouping"));
     check(index.search(QStringLiteral("hidden"), 0).isEmpty() &&
               index.search(QStringLiteral("123"), 0).isEmpty(),
-          QStringLiteral("comments and mascot metadata are not indexed"));
+          QStringLiteral("comments and private metadata are not indexed"));
     check(index.search(QStringLiteral("needle"), 2).size() == 2,
           QStringLiteral("bounded callers can still request the best results"));
 

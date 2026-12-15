@@ -209,7 +209,6 @@ private:
     QTextCharFormat m_listMarker;
     QTextCharFormat m_taskDone;
     QTextCharFormat m_marker; // dimmed markers, shown on the active line
-    QTextCharFormat m_mascot; // a recognised mascot seed line (first line only)
     QTextCharFormat m_comment; // visible author-only HTML comment source
     QTextCharFormat m_math;   // inline $…$ formula body
     QTextCharFormat m_image;  // compact inline-image description/path

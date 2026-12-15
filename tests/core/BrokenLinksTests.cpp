@@ -1,4 +1,3 @@
-#include "core/MascotSeed.h"
 #include "core/Perf.h"
 #include "core/Vault.h"
 
@@ -38,7 +37,6 @@ void testBrokenLinkScan() {
         "[[Missing#Section|Shown]]\n"
         "[[Empty|Blank alias]]\n"
         "[[Whitespace]]\n"
-        "[[Mascot only]]\n"
         "[[Comment only]]\n"
         "[[Filled]] and [[fIlLeD#Heading]]\n"
         "<!-- [[Commented missing]] -->\n"
@@ -55,20 +53,17 @@ void testBrokenLinkScan() {
     check(writeFile(temp.filePath(QStringLiteral("Whitespace.md")),
                     QStringLiteral("  \n\t\n")),
           QStringLiteral("write whitespace target"));
-    check(writeFile(temp.filePath(QStringLiteral("Mascot only.md")),
-                    MascotSeed::line(42) + QStringLiteral("\n  \n")),
-          QStringLiteral("write mascot-only target"));
     check(writeFile(temp.filePath(QStringLiteral("Comment only.md")),
                     QStringLiteral("<!-- private note text -->\n")),
           QStringLiteral("write comment-only target"));
     check(writeFile(temp.filePath(QStringLiteral("Filled.md")),
-                    MascotSeed::line(7) + QStringLiteral("\nActual body\n")),
+                    QStringLiteral("<!-- private -->\nActual body\n")),
           QStringLiteral("write populated target"));
 
     Vault vault(temp.path());
     vault.scan();
     const QVector<Vault::BrokenLink> issues = vault.brokenLinks();
-    check(issues.size() == 5,
+    check(issues.size() == 4,
           QStringLiteral("only missing and empty semantic links are reported"));
 
     QHash<QString, Vault::BrokenLink> byTarget;
@@ -82,7 +77,6 @@ void testBrokenLinkScan() {
           QStringLiteral("missing target has missing-note state"));
     for (const QString &target : {QStringLiteral("Empty"),
                                   QStringLiteral("Whitespace"),
-                                  QStringLiteral("Mascot only"),
                                   QStringLiteral("Comment only")}) {
         check(byTarget.contains(target), target + QStringLiteral(" is reported"));
         check(byTarget.value(target).state ==
@@ -119,41 +113,11 @@ void testBrokenLinkScan() {
     }
 }
 
-void testClearMascots() {
-    QTemporaryDir temp;
-    check(temp.isValid(), QStringLiteral("mascot-clear temp vault exists"));
-    if (!temp.isValid())
-        return;
-
-    const QString first = temp.filePath(QStringLiteral("First.md"));
-    const QString second = temp.filePath(QStringLiteral("Second.md"));
-    const QString plain = temp.filePath(QStringLiteral("Plain.md"));
-    check(writeFile(first, MascotSeed::line(41) + QStringLiteral("\nBody\n")) &&
-              writeFile(second, MascotSeed::line(82, QStringLiteral("owl")) +
-                                    QStringLiteral("\n")) &&
-              writeFile(plain, QStringLiteral("No mascot here\n")),
-          QStringLiteral("mascot-clear fixtures are writable"));
-
-    Vault vault(temp.path());
-    vault.scan();
-    QStringList failures;
-    const QStringList changed = vault.clearMascots(&failures);
-    check(failures.isEmpty() && changed.size() == 2 &&
-              changed.contains(first) && changed.contains(second),
-          QStringLiteral("clearing mascots reports every changed note"));
-    check(vault.read(first) == QStringLiteral("Body\n") &&
-              vault.read(second).isEmpty() &&
-              vault.read(plain) == QStringLiteral("No mascot here\n"),
-          QStringLiteral("clearing mascots removes only leading seed lines"));
-    check(vault.clearMascots().isEmpty(),
-          QStringLiteral("clearing an already-clean vault is a no-op"));
-}
 } // namespace
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     testBrokenLinkScan();
-    testClearMascots();
 
     if (failures == 0)
         QTextStream(stdout) << "All broken-link tests passed.\n";

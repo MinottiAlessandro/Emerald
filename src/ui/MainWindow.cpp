@@ -4,14 +4,10 @@
 #include "DialogUtils.h"
 #include "GraphPage.h"
 #include "MarkdownEditor.h"
-#include "Mascot.h"
-#include "MascotCatalog.h"
 #include "SearchPopup.h"
 #include "SpellLanguageDialog.h"
 #include "ThemeEditorDialog.h"
 #include "Updater.h"
-#include "core/LegacyMascotMigration.h"
-#include "core/MascotSeed.h"
 #include "core/SpellChecker.h"
 #include "core/UpdateChannel.h"
 #include "core/Vault.h"
@@ -52,12 +48,10 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
-#include <QStandardPaths>
 #include <QSplitter>
 #include <QStyle>
 #include <QStringList>
@@ -72,7 +66,6 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
-#include <QProcess>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QScrollBar>
@@ -433,12 +426,6 @@ QString manualText() {
         "In body rows, **Enter** moves to the same cell below, adding that row "
         "at the bottom when needed. Tables stay as plain Markdown in Edit Mode.\n"
         "\n"
-        "| Mascot          | Shortcut     |\n"
-        "| :-------------- | -----------: |\n"
-        "| Open gallery    | Ctrl+G       |\n"
-        "| Generate mascot | Ctrl+M       |\n"
-        "| Delete mascot   | Ctrl+Shift+M |\n"
-        "\n"
         "## Templates\n"
         "Pick a **Templates folder** inside your vault under **Settings**, then "
         "press **Ctrl+T** (or **Insert Template…** in the gear menu) to choose a "
@@ -454,22 +441,6 @@ QString manualText() {
         "\n"
         "Give `{{date}}` or `{{time}}` a format after a colon to change it, e.g. "
         "`{{date:YYYY/MM/DD}}` or `{{time:HH:mm:ss}}`.\n"
-        "\n"
-        "## Mascots\n"
-        "A note can have a small procedurally drawn mascot in its bottom-right "
-        "corner. Press **Ctrl+M** to generate or re-roll one, "
-        "**Ctrl+Shift+M** to remove it, or **Ctrl+G** (or click a mascot) to "
-        "open the vault gallery. Settings can generate one automatically after "
-        "a chosen character count; deleting it suppresses automatic generation "
-        "for that note until you generate one manually.\n"
-        "\n"
-        "The reproducible seed is a hidden first-line HTML comment, so it "
-        "travels with the Markdown file without separate vault metadata. Press "
-        "Up at the start of the body to reveal and edit it. Emerald also "
-        "discovers custom layered SVG creatures under "
-        "`mascots/creatures/<name>` in its standard app-data folder. Put "
-        "PNG/JPG/WEBP files in `mascots/images` and enable **Use Image "
-        "Mascots** in the gear menu to use deterministic image tiles instead.\n"
         "\n"
         "## Comments\n"
         "Wrap author-only text in `<!-- comment -->`. Comments may sit inline "
@@ -556,8 +527,8 @@ QString manualText() {
         "without opening its folder as a vault. The file gets a separate "
         "window; neighboring notes are never scanned, indexed, watched, or "
         "offered as links. Existing relative images still render. Vault-wide "
-        "search, graphs, templates, attachments, note creation/deletion, and "
-        "mascot management stay disabled. Saving preserves UTF-8 BOM and line "
+        "search, graphs, templates, attachments, and note creation/deletion "
+        "stay disabled. Saving preserves UTF-8 BOM and line "
         "endings, and closing the window does not change the last vault.\n"
         "\n"
         "## Getting around\n"
@@ -592,7 +563,7 @@ QString manualText() {
         "size and width, the line spacing between rows, local spell checking, "
         "the folder new notes are "
         "created in, a Home note to open at launch, a Templates folder, Read "
-        "Mode, Broken Links, Graph View, and automatic mascot controls. Vault "
+        "Mode, Broken Links, and Graph View. Vault "
         "choices are stored separately for each vault without adding metadata "
         "files to it. The same menu has **New "
         "Vault…** to start a fresh vault, **Open File…** for an isolated "
@@ -640,10 +611,6 @@ QString manualText() {
         "- **Ctrl++** / **Ctrl+-** — Increase / decrease the font size "
         "(**Ctrl+0** resets it)\n"
         "- **Ctrl+\\** — Toggle the sidebar (collapse / reopen the left pane)\n"
-        "- **Ctrl+G** — Open the mascot gallery (every note's creature at a "
-        "glance)\n"
-        "- **Ctrl+M** — Generate (or re-roll) this note's mascot\n"
-        "- **Ctrl+Shift+M** — Delete this note's mascot\n"
         "- Hold **Alt+X** — Show the keyboard shortcut cheatsheet; release "
         "either key to close it\n"
         "- **Alt+←** — Back in the history\n"
@@ -1062,25 +1029,6 @@ QString vaultStartDir() {
     return QDir::homePath();
 }
 
-// The mascot seed encoded in a note file's first line, or 0. Reads only the
-// first line so the gallery can scan a whole vault cheaply.
-quint64 mascotSeedInFile(const QString &path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return 0;
-    const QByteArray first = f.readLine(256); // the header line is short
-    return MascotSeed::fromLine(QString::fromUtf8(first).trimmed());
-}
-
-// The user-creature kind on that same first line, or empty.
-QString mascotKindInFile(const QString &path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return QString();
-    const QByteArray first = f.readLine(256);
-    return MascotSeed::kindFromLine(QString::fromUtf8(first).trimmed());
-}
-
 QString readNoteForIndex(const QString &path) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
@@ -1453,7 +1401,6 @@ MainWindow::MainWindow(const QString &standalonePath, QWidget *parent)
     connect(m_editor, &MarkdownEditor::textChanged, this, [this] {
         if (!m_loading) {
             m_saveTimer->start();
-            maybeAutoGenerateMascot();
             if (m_findBar && m_findBar->isVisible())
                 updateFindCounter();
         }
@@ -1561,7 +1508,7 @@ void MainWindow::buildUi() {
             const QString title = m_titleEdit->text().trimmed();
             if (title.isEmpty()) {
                 QTextCursor c = m_editor->textCursor();
-                c.setPosition(m_editor->firstContentPosition());
+                c.setPosition(0);
                 m_editor->setTextCursor(c);
                 m_editor->setFocus();
                 return;
@@ -1579,7 +1526,7 @@ void MainWindow::buildUi() {
             }
         }
         QTextCursor c = m_editor->textCursor();
-        c.setPosition(m_editor->firstContentPosition()); // skip a hidden header line
+        c.setPosition(0);
         m_editor->setTextCursor(c);
         m_editor->setFocus();
     });
@@ -1889,18 +1836,6 @@ void MainWindow::buildUi() {
     m_toastTimer->setSingleShot(true);
     connect(m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
 
-    // The per-note mascot sits in the app's bottom-right corner — a child of
-    // the editor *pane* (not the editor), so it lives in the margin beside the
-    // centered text column rather than over the text. Shown only when the open
-    // note has one; hovering bobs/blinks it, clicking opens the gallery.
-    m_mascot = new Mascot(m_centerPane);
-    connect(m_mascot, &Mascot::clicked, this, &MainWindow::openMascotGallery);
-    // The seed lives inline in the note; the editor reports it on load and
-    // whenever the user edits or generates it, so the corner creature stays in
-    // step with the file.
-    connect(m_editor, &MarkdownEditor::mascotSeedChanged, this,
-            &MainWindow::onMascotSeedChanged);
-
     buildShortcutCheatsheet();
 }
 
@@ -1996,10 +1931,6 @@ void MainWindow::buildShortcutCheatsheet() {
          joined(key(QKeySequence(Qt::Key_Slash)),
                 key(QKeySequence(QKeySequence::Find)))},
         {tr("Open selected graph note"), key(QKeySequence(Qt::Key_Return))},
-        {tr("Mascot gallery"), chord(Qt::ControlModifier, Qt::Key_G)},
-        {tr("Generate mascot"), chord(Qt::ControlModifier, Qt::Key_M)},
-        {tr("Delete mascot"),
-         chord(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_M)},
     };
 
     m_shortcutCheatsheet = new QFrame(this);
@@ -2099,7 +2030,7 @@ void MainWindow::buildShortcutCheatsheet() {
     rightLayout->setSpacing(12);
     rightLayout->addWidget(makeSection(right, tr("Navigate & find"), navigation));
     rightLayout->addWidget(
-        makeSection(right, tr("View, graph & mascot"), viewAndGraph));
+        makeSection(right, tr("View & graph"), viewAndGraph));
 
     columns->addWidget(left, 1);
     columns->addWidget(right, 1);
@@ -2180,270 +2111,6 @@ void MainWindow::positionToast() {
     m_toast->move(qMax(8, x), qMax(8, y));
 }
 
-void MainWindow::positionMascot() {
-    if (!m_mascot)
-        return;
-    // Pin to the pane's bottom-right: the margin beside the centered text
-    // column, so it sits in the app's corner rather than over the text.
-    QWidget *pane = m_mascot->parentWidget();
-    if (!pane)
-        return;
-    const int x = pane->width() - m_mascot->width() - 12;
-    const int y = pane->height() - m_mascot->height() - 12;
-    m_mascot->move(qMax(0, x), qMax(0, y));
-}
-
-void MainWindow::refreshMascot() {
-    // The editor is the source of truth (the seed lives in the note's first
-    // line); mirror whatever it currently holds.
-    onMascotSeedChanged(m_editor ? m_editor->mascotSeed() : 0);
-}
-
-void MainWindow::onMascotSeedChanged(quint64 seed) {
-    if (!m_mascot)
-        return;
-    // The editor is the source of truth for the kind too (it lives on the same
-    // header line); mirror both onto the corner creature.
-    m_mascot->setMascot(seed, m_editor ? m_editor->mascotKind() : QString());
-    if (seed) {
-        positionMascot();
-        m_mascot->raise();
-        // On first launch the pane has no final size yet (notably on macOS), so
-        // the immediate pin lands in the corner and sticks until a resize. Re-
-        // pin once the event loop has run the first real layout.
-        QTimer::singleShot(0, this, [this] {
-            if (m_mascot && m_mascot->seed()) {
-                positionMascot();
-                m_mascot->raise();
-            }
-        });
-    }
-    updateMascotActions();
-}
-
-void MainWindow::generateMascot() {
-    if (!ensureVaultWritable())
-        return;
-    if (!m_vault || m_currentPath.isEmpty()) {
-        notify(tr("Open a note to give it a mascot"));
-        return;
-    }
-    // The seed is hashed from the note's content (sans any existing header line)
-    // and written back into the file's first line, which drives the creature.
-    // If the seed rolls one of the user's own creatures, record its kind on the
-    // line too so the choice is reproducible and travels with the note.
-    const quint64 seed = Mascot::seedFor(m_currentTitle, m_editor->bodyText());
-    m_editor->setMascot(seed, Mascot::kindForSeed(seed)); // -> mascotSeedChanged
-    setAutoMascotOff(m_currentPath, false); // an explicit Generate re-enables auto
-    notify(tr("Mascot generated"));
-}
-
-void MainWindow::deleteMascot() {
-    if (!ensureVaultWritable())
-        return;
-    if (!m_vault || m_currentPath.isEmpty() || m_editor->mascotSeed() == 0)
-        return;
-    // Suppress *before* clearing: setMascot(0) edits the document, which emits
-    // textChanged -> maybeAutoGenerateMascot synchronously; the flag must already
-    // be set so that pass bails instead of instantly recreating the mascot.
-    setAutoMascotOff(m_currentPath, true);
-    m_editor->setMascot(0); // removes the header line; hides the creature
-    notify(tr("Mascot removed"));
-}
-
-bool MainWindow::clearAllMascots() {
-    if (!ensureVaultWritable() || !m_vault)
-        return false;
-    QWidget *messageParent = QApplication::activeModalWidget();
-    if (!messageParent)
-        messageParent = this;
-    const QMessageBox::StandardButton answer = DialogUtils::question(
-        messageParent, tr("Clear all mascots"),
-        tr("Remove every mascot from this vault? Automatic mascot generation "
-           "will also be turned off. This updates the affected note files."),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (answer != QMessageBox::Yes)
-        return false;
-
-    if (!saveCurrent())
-        return false;
-    QSettings().setValue(QStringLiteral("mascotAuto"), false);
-    QStringList failedPaths;
-    const QStringList changed = m_vault->clearMascots(&failedPaths);
-    for (const QString &path : changed) {
-        const QString content = m_vault->read(path);
-        const QString title = Vault::titleFromPath(path);
-        m_searchIndex.updateNote(path, title, content);
-        m_linkGraphIndex.updateNote(path, title, content);
-        markNoteMetaCurrent(path, title);
-    }
-
-    if (changed.contains(m_currentPath)) {
-        const bool wasLoading = m_loading;
-        m_loading = true;
-        m_editor->setMascot(0);
-        m_editor->sourceDocument()->setModified(false);
-        m_lastSavedFingerprint =
-            contentFingerprint(m_editor->toPlainText());
-        m_loading = wasLoading;
-        watchCurrent();
-    }
-    refreshMascot();
-    refreshGraphPage();
-    refreshTree();
-
-    if (!failedPaths.isEmpty()) {
-        notify(tr("Removed %1 mascot(s); %2 note(s) could not be updated.")
-                   .arg(changed.size())
-                   .arg(failedPaths.size()),
-               5000);
-    } else if (changed.isEmpty()) {
-        notify(tr("This vault has no mascots"));
-    } else {
-        notify(tr("Removed %n mascot(s)", nullptr, changed.size()));
-    }
-    return true;
-}
-
-bool MainWindow::autoMascotOff(const QString &path) const {
-    return !path.isEmpty() && QSettings()
-        .value(QStringLiteral("mascotAutoOff")).toStringList().contains(path);
-}
-
-void MainWindow::setAutoMascotOff(const QString &path, bool off) {
-    if (path.isEmpty())
-        return;
-    QSettings s;
-    QStringList paths = s.value(QStringLiteral("mascotAutoOff")).toStringList();
-    if (off == paths.contains(path))
-        return; // already in the desired state
-    if (off)
-        paths.append(path);
-    else
-        paths.removeAll(path);
-    s.setValue(QStringLiteral("mascotAutoOff"), paths);
-}
-
-void MainWindow::maybeAutoGenerateMascot() {
-    if (m_readMode || !m_vault || m_currentPath.isEmpty() ||
-        m_editor->mascotSeed() != 0)
-        return; // no note, or it already has a mascot
-    QSettings s;
-    if (!s.value(QStringLiteral("mascotAuto"), false).toBool())
-        return;
-    if (autoMascotOff(m_currentPath))
-        return; // user deleted this note's mascot — leave it manual-only
-    const int threshold =
-        s.value(QStringLiteral("mascotThreshold"), 100).toInt();
-    const int bodyChars =
-        qMax(0, m_editor->sourceDocument()->characterCount() - 1 -
-                    m_editor->firstContentPosition());
-    if (bodyChars < threshold)
-        return;
-    generateMascot(); // crosses the threshold once
-}
-
-void MainWindow::updateMascotActions() {
-    const bool notePage = m_activePage == PageLocation::Kind::Note;
-    if (m_genMascotAction)
-        m_genMascotAction->setEnabled(notePage && !m_readMode && m_vault &&
-                                      !m_currentPath.isEmpty());
-    if (m_delMascotAction)
-        m_delMascotAction->setEnabled(notePage && !m_readMode && m_vault &&
-                                      m_editor &&
-                                      m_editor->mascotSeed() != 0);
-}
-
-// A transient grid of every mascot in the vault (not persisted anywhere — it's
-// rebuilt from the stored seeds each time). Clicking one opens that note.
-void MainWindow::openMascotGallery() {
-    if (!m_vault)
-        return;
-    if (!saveCurrent())
-        return;
-
-    // Gather every note whose file starts with a mascot header line. No metadata
-    // store — each seed lives in its own note, read straight off disk.
-    struct Entry { QString path, title; quint64 seed; QString kind; };
-    QVector<Entry> entries;
-    for (const Note &n : m_vault->notes()) {
-        const quint64 seed = mascotSeedInFile(n.path);
-        if (seed)
-            entries.push_back({n.path, n.title, seed, mascotKindInFile(n.path)});
-    }
-    std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
-        return a.title.compare(b.title, Qt::CaseInsensitive) < 0;
-    });
-
-    QDialog dlg(this);
-    dlg.setObjectName(QStringLiteral("mascotGalleryDialog"));
-    dlg.setProperty("emeraldDialog", true);
-    dlg.setWindowTitle(tr("Mascot Gallery"));
-    const bool compactGallery = m_mobileLayout || width() <= kMobileBreakpoint;
-    dlg.resize(compactGallery
-                   ? QSize(qMax(320, width() - 24), qMax(420, height() - 48))
-                   : QSize(640, 620));
-    auto *outer = new QVBoxLayout(&dlg);
-    outer->setContentsMargins(compactGallery ? 14 : 20,
-                              compactGallery ? 14 : 18,
-                              compactGallery ? 14 : 20,
-                              compactGallery ? 14 : 16);
-    outer->setSpacing(compactGallery ? 10 : 12);
-
-    auto *galleryTitle = new QLabel(tr("Mascot Gallery"), &dlg);
-    galleryTitle->setObjectName(QStringLiteral("settingsTitle"));
-    auto *gallerySubtitle = new QLabel(
-        entries.isEmpty()
-            ? tr("Every mascot in this vault will appear here.")
-            : tr("%n mascot(s) in this vault", nullptr, entries.size()),
-        &dlg);
-    gallerySubtitle->setObjectName(QStringLiteral("settingsSubtitle"));
-    outer->addWidget(galleryTitle);
-    outer->addWidget(gallerySubtitle);
-
-    if (entries.isEmpty()) {
-        auto *empty = new QLabel(
-            tr("No mascots yet.\nOpen a note and generate one!"), &dlg);
-        empty->setAlignment(Qt::AlignCenter);
-        outer->addWidget(empty);
-    } else {
-        auto *scroll = new QScrollArea(&dlg);
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        auto *grid = new QWidget;
-        auto *gl = new QGridLayout(grid);
-        gl->setSpacing(10);
-        const int cols = compactGallery ? 2 : 3;
-        const QSize iconSize =
-            compactGallery ? QSize(132, 148) : QSize(176, 196);
-        for (int i = 0; i < entries.size(); ++i) {
-            const Entry &e = entries.at(i);
-            auto *cell = new QToolButton(grid);
-            cell->setObjectName(QStringLiteral("mascotGalleryItem"));
-            cell->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-            cell->setAutoRaise(true);
-            cell->setIconSize(iconSize);
-            cell->setIcon(QIcon(Mascot::renderPixmap(e.seed, e.kind, iconSize)));
-            cell->setText(e.title);
-            cell->setToolTip(e.title);
-            const QString abs = e.path;
-            connect(cell, &QToolButton::clicked, &dlg, [this, &dlg, abs] {
-                dlg.accept();
-                if (QFileInfo::exists(abs))
-                    openNoteByPath(abs);
-            });
-            gl->addWidget(cell, i / cols, i % cols);
-        }
-        scroll->setWidget(grid);
-        outer->addWidget(scroll);
-    }
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
-    prepareDialogButtons(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    outer->addWidget(buttons);
-    DialogUtils::run(dlg);
-}
-
 void MainWindow::buildActions() {
     m_gearMenu = new QMenu(this);
     m_gearMenu->setObjectName(QStringLiteral("gearMenu"));
@@ -2466,17 +2133,9 @@ void MainWindow::buildActions() {
     auto *whatsNew = make(tr("What's New…"), {}, &MainWindow::showWhatsNew);
     whatsNew->setObjectName(QStringLiteral("whatsNewAction"));
     auto *update = make(tr("Check for Updates…"), {}, &MainWindow::checkForUpdates);
-#ifdef Q_OS_LINUX
-    auto *desktopIntegration =
-        make(tr("Integrate with Linux Desktop…"), {},
-             &MainWindow::integrateLinuxDesktop);
-    desktopIntegration->setObjectName(
-        QStringLiteral("desktopIntegrationAction"));
-    desktopIntegration->setVisible(!qEnvironmentVariableIsEmpty("APPIMAGE"));
-#endif
-    auto *toggleSide = make(tr("Toggle Sidebar"),
-                            QKeySequence(Qt::CTRL | Qt::Key_Backslash),
-                            &MainWindow::toggleSidebar);
+    make(tr("Toggle Sidebar"), QKeySequence(Qt::CTRL | Qt::Key_Backslash),
+         &MainWindow::toggleSidebar);
+
     auto *newVault = make(tr("New Vault…"), {}, &MainWindow::newVault);
     auto *openVault = make(tr("Open Vault…"), QKeySequence(QKeySequence::Open),
                            &MainWindow::chooseVault);
@@ -2565,53 +2224,15 @@ void MainWindow::buildActions() {
     connect(m_readModeAction, &QAction::triggered, this,
             [this](bool enabled) { setReadMode(enabled); });
     addAction(m_readModeAction);
-    m_genMascotAction = make(tr("Generate Mascot"),
-                             QKeySequence(Qt::CTRL | Qt::Key_M),
-                             &MainWindow::generateMascot);
-    m_delMascotAction = make(tr("Delete Mascot"),
-                             QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M),
-                             &MainWindow::deleteMascot);
-    m_galleryAction = make(tr("Mascot Gallery…"),
-                           QKeySequence(Qt::CTRL | Qt::Key_G),
-                           &MainWindow::openMascotGallery);
-    m_galleryAction->setObjectName(QStringLiteral("mascotGalleryAction"));
-    // Image mode: draw each note's mascot as one of the user's own images
-    // (dropped in the mascots/images folder, picked by the note's seed) instead
-    // of the procedural creature. Off by default; the seed line is untouched, so
-    // it only changes how an existing mascot is drawn.
-    auto *imageMode = new QAction(tr("Use Image Mascots"), this);
-    imageMode->setCheckable(true);
-    imageMode->setChecked(
-        QSettings().value(QStringLiteral("mascotImageMode"), false).toBool());
-    connect(imageMode, &QAction::toggled, this, [this](bool on) {
-        QSettings().setValue(QStringLiteral("mascotImageMode"), on);
-        MascotCatalog::shared().refresh(); // re-scan for images added meanwhile
-        if (m_mascot)
-            m_mascot->update(); // repaint the corner in the chosen style
-    });
-    addAction(imageMode);
     auto *quit = new QAction(tr("Quit"), this);
     quit->setShortcut(QKeySequence(QKeySequence::Quit));
     connect(quit, &QAction::triggered, this, &QWidget::close);
     addAction(quit);
 
-    auto *mascotMenu = new QMenu(tr("Mascot"), m_gearMenu);
-    mascotMenu->setObjectName(QStringLiteral("mascotMenu"));
-    mascotMenu->addAction(m_genMascotAction);
-    mascotMenu->addAction(m_delMascotAction);
-    mascotMenu->addAction(m_galleryAction);
-    mascotMenu->addAction(imageMode);
-
-    // Requested order: app → file ops → search → mascot → quit, grouped by
-    // separators.
     m_gearMenu->addAction(settings);
     m_gearMenu->addAction(manual);
     m_gearMenu->addAction(whatsNew);
     m_gearMenu->addAction(update);
-#ifdef Q_OS_LINUX
-    m_gearMenu->addAction(desktopIntegration);
-#endif
-    m_gearMenu->addAction(toggleSide);
     m_gearMenu->addAction(m_readModeAction);
     m_gearMenu->addSeparator();
     m_gearMenu->addAction(newVault);
@@ -2629,8 +2250,6 @@ void MainWindow::buildActions() {
     m_gearMenu->addAction(m_findAction);
     m_gearMenu->addAction(m_searchAction);
     m_gearMenu->addAction(m_brokenLinksAction);
-    m_gearMenu->addSeparator();
-    m_gearMenu->addMenu(mascotMenu);
     m_gearMenu->addSeparator();
     m_gearMenu->addAction(quit);
 
@@ -2843,8 +2462,6 @@ void MainWindow::updateReadModeUi() {
         m_searchAction->setEnabled(hasVault);
     if (m_brokenLinksAction)
         m_brokenLinksAction->setEnabled(hasVault);
-    if (m_galleryAction)
-        m_galleryAction->setEnabled(hasVault);
     if (m_mobileNewButton)
         m_mobileNewButton->setEnabled(writableVault);
     if (m_mobileSearchButton)
@@ -2854,7 +2471,6 @@ void MainWindow::updateReadModeUi() {
         m_noteTree->setAcceptDrops(writableVault);
         m_noteTree->setDropIndicatorShown(writableVault);
     }
-    updateMascotActions();
 }
 
 void MainWindow::applyEditorColumnWidth() {
@@ -3026,8 +2642,7 @@ void MainWindow::openSettings() {
     auto *heading = new QLabel(tr("Settings"), content);
     heading->setObjectName(QStringLiteral("settingsTitle"));
     auto *subtitle = new QLabel(
-        tr("Tune appearance, editor, spelling, updates, vault defaults, and "
-           "mascot behavior."),
+        tr("Tune appearance, editor, spelling, updates, and vault defaults."),
         content);
     subtitle->setObjectName(QStringLiteral("settingsSubtitle"));
     subtitle->setWordWrap(true);
@@ -3235,29 +2850,6 @@ void MainWindow::openSettings() {
             });
     updateSpellControlState();
 
-    // Mascots: auto-generate once a note crosses a character count.
-    auto *mascotAutoBox = new QCheckBox(tr("Generate one automatically"), &dlg);
-    mascotAutoBox->setChecked(s.value(QStringLiteral("mascotAuto"), false).toBool());
-    auto *mascotThreshBox = new QSpinBox(&dlg);
-    mascotThreshBox->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    mascotThreshBox->setRange(0, 100000);
-    mascotThreshBox->setSingleStep(50);
-    mascotThreshBox->setSuffix(tr(" chars"));
-    mascotThreshBox->setValue(
-        s.value(QStringLiteral("mascotThreshold"), 100).toInt());
-    mascotThreshBox->setEnabled(mascotAutoBox->isChecked());
-    connect(mascotAutoBox, &QCheckBox::toggled, mascotThreshBox,
-            &QWidget::setEnabled);
-    auto *clearMascotsButton = new QPushButton(tr("Clear all mascots…"), &dlg);
-    clearMascotsButton->setObjectName(QStringLiteral("clearAllMascots"));
-    clearMascotsButton->setProperty("dialogRole", QStringLiteral("destructive"));
-    clearMascotsButton->setEnabled(m_vault && !m_readMode);
-    connect(clearMascotsButton, &QPushButton::clicked, &dlg,
-            [this, mascotAutoBox] {
-                if (clearAllMascots())
-                    mascotAutoBox->setChecked(false);
-            });
-
     auto *releaseChannelBox = new QComboBox(&dlg);
     releaseChannelBox->setObjectName(QStringLiteral("releaseChannel"));
     releaseChannelBox->addItem(tr("Stable"), QStringLiteral("stable"));
@@ -3374,11 +2966,6 @@ void MainWindow::openSettings() {
     addSettingRow(vaultForm, tr("Broken links"), brokenLinksButton);
     addSettingRow(vaultForm, tr("Graph view"), graphButtons);
 
-    auto *mascotForm = addSection(
-        tr("Mascot"), tr("Optional automatic mascot generation for notes."));
-    addSettingRow(mascotForm, tr("Generate"), mascotAutoBox);
-    addSettingRow(mascotForm, tr("After"), mascotThreshBox);
-    addSettingRow(mascotForm, tr("Vault"), clearMascotsButton);
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
@@ -3590,8 +3177,6 @@ void MainWindow::openSettings() {
                 notify(tr("Could not load spelling language: %1").arg(spellError),
                        4000);
             });
-        s.setValue(QStringLiteral("mascotAuto"), mascotAutoBox->isChecked());
-        s.setValue(QStringLiteral("mascotThreshold"), mascotThreshBox->value());
         s.setValue(QString::fromLatin1(UpdateChannel::SettingKey),
                    releaseChannelBox->currentData().toString());
         if (m_vault) {
@@ -4008,11 +3593,8 @@ bool MainWindow::openStandaloneFile(const QString &path) {
         QStringLiteral("Emerald — %1").arg(QFileInfo(m_currentPath).fileName()));
 
     QTextCursor cursor = m_editor->sourceTextCursor();
-    const int minPos = m_editor->firstContentPosition();
-    const int last = qMax(minPos, m_cursorPositions.value(m_currentPath, minPos));
-    cursor.setPosition(qBound(
-        minPos, last,
-        qMax(minPos, m_editor->sourceDocument()->characterCount() - 1)));
+    cursor.setPosition(qBound(0, m_cursorPositions.value(m_currentPath, 0),
+                              m_editor->sourceDocument()->characterCount() - 1));
     m_editor->setSourceTextCursor(cursor);
     m_editor->setFocus();
     if (m_editor->readMode()) {
@@ -4021,13 +3603,12 @@ bool MainWindow::openStandaloneFile(const QString &path) {
         if (remembered != m_readScrollPositions.cend())
             target = remembered.value();
         else
-            target.sourcePosition = minPos;
+            target.sourcePosition = 0;
         m_editor->restoreReadScrollPosition(target);
     } else {
         MarkdownEditor *editor = m_editor;
         QTimer::singleShot(0, editor, [editor] { editor->centerCursor(); });
     }
-    refreshMascot();
     if (m_fileReadOnly)
         QTimer::singleShot(0, this, [this] {
             notify(tr("Opened read-only — this file cannot be saved"), 5000);
@@ -4036,83 +3617,6 @@ bool MainWindow::openStandaloneFile(const QString &path) {
         showMobileEditor();
     return true;
 }
-
-#ifdef Q_OS_LINUX
-void MainWindow::integrateLinuxDesktop() {
-    const QString appImage =
-        QString::fromLocal8Bit(qgetenv("APPIMAGE")).trimmed();
-    if (appImage.isEmpty()) {
-        notify(tr("Desktop integration is provided by the installed package"),
-               3500);
-        return;
-    }
-    if (DialogUtils::question(
-            this, tr("Integrate Emerald"),
-            tr("Add this AppImage to your application menu and make Emerald "
-               "available in Open With for Markdown files?\n\nIf the AppImage "
-               "is moved, run this action again.")) != QMessageBox::Yes)
-        return;
-
-    QString dataRoot =
-        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    if (dataRoot.isEmpty())
-        dataRoot = QDir::home().filePath(QStringLiteral(".local/share"));
-    const QString applicationsDir =
-        QDir(dataRoot).filePath(QStringLiteral("applications"));
-    const QString iconDir = QDir(dataRoot).filePath(
-        QStringLiteral("icons/hicolor/256x256/apps"));
-    if (!QDir().mkpath(applicationsDir) || !QDir().mkpath(iconDir)) {
-        notify(tr("Could not create the desktop integration folders"), 4500);
-        return;
-    }
-
-    QSaveFile iconFile(QDir(iconDir).filePath(QStringLiteral("emerald.png")));
-    const QImage icon(QStringLiteral(":/EmeraldClean.png"));
-    if (icon.isNull() || !iconFile.open(QIODevice::WriteOnly) ||
-        !icon.save(&iconFile, "PNG") || !iconFile.commit()) {
-        notify(tr("Could not install the Emerald desktop icon"), 4500);
-        return;
-    }
-
-    QString escapedExecutable = QDir::toNativeSeparators(appImage);
-    escapedExecutable.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-    escapedExecutable.replace(QLatin1Char('"'), QStringLiteral("\\\""));
-    escapedExecutable.replace(QLatin1Char('`'), QStringLiteral("\\`"));
-    escapedExecutable.replace(QLatin1Char('$'), QStringLiteral("\\$"));
-    const QString desktop =
-        QStringLiteral(
-            "[Desktop Entry]\n"
-            "Type=Application\n"
-            "Version=1.0\n"
-            "Name=Emerald\n"
-            "GenericName=Markdown Notes\n"
-            "Comment=Fast, local Markdown note editor\n"
-            "Exec=\"%1\" %f\n"
-            "Icon=emerald\n"
-            "Terminal=false\n"
-            "Categories=Utility;TextEditor;\n"
-            "MimeType=text/markdown;\n"
-            "Keywords=notes;markdown;wiki;editor;\n"
-            "StartupWMClass=emerald\n"
-            "X-AppImage-Name=Emerald\n")
-            .arg(escapedExecutable);
-    const QString desktopPath =
-        QDir(applicationsDir).filePath(QStringLiteral("emerald.desktop"));
-    QSaveFile desktopFile(desktopPath);
-    if (!desktopFile.open(QIODevice::WriteOnly) ||
-        desktopFile.write(desktop.toUtf8()) != desktop.toUtf8().size() ||
-        !desktopFile.commit()) {
-        notify(tr("Could not install the Emerald desktop entry"), 4500);
-        return;
-    }
-    QFile::setPermissions(desktopPath,
-                          QFileDevice::ReadOwner | QFileDevice::WriteOwner |
-                              QFileDevice::ReadGroup | QFileDevice::ReadOther);
-    QProcess::startDetached(QStringLiteral("update-desktop-database"),
-                            {applicationsDir});
-    notify(tr("Emerald is now available for Markdown files"), 4500);
-}
-#endif
 
 void MainWindow::openVaultSwitcher() {
     // Candidate vaults are the sub-folders beside the current vault (i.e. in its
@@ -4171,9 +3675,6 @@ void MainWindow::openVault(const QString &path) {
     m_fileReadOnly = false;
     loadVaultSpellLanguages();
     updateVaultTitle();
-    // Fold any legacy seed store into note headers. The migration rejects every
-    // metadata or note path that does not resolve canonically inside the vault.
-    LegacyMascotMigration::run(*m_vault);
     m_vault->scan();
     m_noteMeta = scannedNoteMeta();
     m_linkGraphIndex.clear();
@@ -4214,7 +3715,6 @@ void MainWindow::openVault(const QString &path) {
     QSettings().setValue(QStringLiteral("lastVault"), path);
     setWindowTitle(QStringLiteral("Emerald — %1").arg(QFileInfo(path).fileName()));
     openInitialNote();
-    refreshMascot(); // hide a stale mascot if the new vault opened no note
     if (m_mobileLayout) {
         if (m_currentPath.isEmpty())
             showMobileNotes();
@@ -4565,15 +4065,10 @@ bool MainWindow::openNoteByPath(
     // Always restore the caret to where it last sat in this note (remembered in
     // m_cursorPositions, persisted across restarts) — whether arriving via the
     // back/forward arrows, a tree click, a link, or launch. A note never visited
-    // before falls back to its first line. The minimum position skips a hidden
-    // mascot header line so the caret never starts on it. The editor is focused,
-    // ready to type, either way.
+    // before falls back to its first line.
     QTextCursor c = m_editor->sourceTextCursor();
-    const int minPos = m_editor->firstContentPosition();
-    const int last = qMax(minPos, m_cursorPositions.value(path, minPos));
-    c.setPosition(qBound(
-        minPos, last,
-        qMax(minPos, m_editor->sourceDocument()->characterCount() - 1)));
+    c.setPosition(qBound(0, m_cursorPositions.value(path, 0),
+                         m_editor->sourceDocument()->characterCount() - 1));
     m_editor->setSourceTextCursor(c);
     m_editor->setFocus();
     if (m_editor->readMode()) {
@@ -4583,7 +4078,7 @@ bool MainWindow::openNoteByPath(
         } else {
             // A note with no reading history starts at its first visible source
             // position, independent of an old Edit Mode caret.
-            target.sourcePosition = minPos;
+            target.sourcePosition = 0;
         }
         m_editor->restoreReadScrollPosition(target);
     } else if (!m_searchPreview) {
@@ -4592,7 +4087,6 @@ bool MainWindow::openNoteByPath(
         MarkdownEditor *ed = m_editor;
         QTimer::singleShot(0, ed, [ed] { ed->centerCursor(); });
     }
-    refreshMascot(); // mirror this note's inline seed (the editor parsed it on load)
     if (m_mobileLayout)
         showMobileEditor();
     return true;
@@ -4606,7 +4100,6 @@ void MainWindow::showNotePage() {
     if (m_findBar)
         m_findBar->setVisible(false);
     m_editor->highlightSearchMatches(QString());
-    refreshMascot();
     updateReadModeUi();
 }
 
@@ -4653,8 +4146,6 @@ void MainWindow::showGraphView(bool local, const QString &rootPath, bool record,
     if (m_findBar)
         m_findBar->hide();
     m_editor->highlightSearchMatches(QString());
-    if (m_mascot)
-        m_mascot->hide();
     if (record)
         pushHistory({m_activePage, root});
     selectInTree(local ? root : QString());
@@ -5633,11 +5124,7 @@ void MainWindow::onTemplateChosen(const QString &path) {
         return;
     const QString body =
         expandTemplateTokens(m_vault->read(path), m_currentTitle);
-    // Insert at the caret, but never inside the hidden mascot header line — drop
-    // to the body's first position there (the spec's "beginning of file").
     QTextCursor c = m_editor->textCursor();
-    if (c.position() < m_editor->firstContentPosition())
-        c.setPosition(m_editor->firstContentPosition());
     c.insertText(body);
     m_editor->setTextCursor(c);
     m_editor->setFocus();
@@ -5808,8 +5295,6 @@ void MainWindow::insertImageMarkdownLines(const QStringList &lines) {
     if (m_readMode || lines.isEmpty())
         return;
     QTextCursor c = m_editor->textCursor();
-    if (c.position() < m_editor->firstContentPosition())
-        c.setPosition(m_editor->firstContentPosition());
 
     // Attach at the caret so covers can be followed by song/artist text, also
     // inside list items. A space leaves the caret outside the image token.
@@ -5983,8 +5468,6 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         if (m_toast && m_toast->isVisible())
             positionToast();
     } else if (watched == m_centerPane && event->type() == QEvent::Resize) {
-        if (m_mascot && m_mascot->isVisible())
-            positionMascot();
         if (m_toast && m_toast->isVisible())
             positionToast();
     } else if (watched == m_splitHandle) {

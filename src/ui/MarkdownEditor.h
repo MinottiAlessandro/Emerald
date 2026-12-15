@@ -101,21 +101,6 @@ public:
     ReadScrollPosition captureReadScrollPosition() const;
     void restoreReadScrollPosition(const ReadScrollPosition &position);
 
-    // The note's mascot seed, stored as a hidden header line at the top of the
-    // document (see MascotSeed). 0 when the note has no mascot.
-    quint64 mascotSeed() const;
-    // The user-creature kind on that header line, or empty (built-in / none).
-    QString mascotKind() const;
-    // Write/replace (seed != 0) or remove (seed == 0) the mascot header line,
-    // carrying an optional user-creature kind.
-    void setMascot(quint64 seed, const QString &kind = QString());
-    // The author-visible body text with the mascot header and ordinary HTML
-    // comments removed (for hashing / indexing — comments are not note content).
-    QString bodyText() const;
-    // The first document position the caret may land on: just past a hidden
-    // mascot header line, or 0 when there isn't one.
-    int firstContentPosition() const;
-
     // Drop all active folds. Call before replacing the document's content
     // (loading/reloading a note, clearing on a vault switch) so the stale fold
     // blocks are never dereferenced by reapplyFolds() during the load.
@@ -164,9 +149,6 @@ signals:
     // (a task checkbox or Ctrl+Shift+H highlight). MainWindow uses this to
     // autosave even though ordinary Read Mode editing remains disabled.
     void sourceChanged();
-    // The mascot seed changed — on load, on Generate/Delete, or when the user
-    // hand-edits the revealed header line. 0 means the note now has no mascot.
-    void mascotSeedChanged(quint64 seed);
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -361,11 +343,6 @@ private:
     // area, leave the entire table untouched. Run when the caret leaves it.
     void prettifyTableAt(int blockNumber);
 
-    // Mascot header line (block 0). mascotBlock() is the first block when it is
-    // a header line, else invalid; updateMascotLineState() keeps it hidden
-    // unless the caret rests on it and emits mascotSeedChanged on any change.
-    QTextBlock mascotBlock() const;
-    void updateMascotLineState();
 
     // Completion: the partial title typed after the nearest unclosed "[[" on
     // the current line, or empty with *inContext=false when not inside a link.
@@ -421,8 +398,6 @@ private:
     int m_editCursorWidth = 1;      // restored when leaving Read Mode
     quint64 m_scrollRestoreGeneration = 0; // cancels stale deferred anchors
     int m_lineSpacing = 100;     // row spacing, percent of natural line height
-    quint64 m_mascotSeed = 0;    // last seen mascot seed, to detect changes
-    QString m_mascotKind;        // last seen kind, so a kind-only change emits too
     QString m_imageBasePath;     // current note folder for relative image links
     QString m_imageRootPath;     // vault boundary for local image previews
     MarkdownImage::References m_imageReferences;

@@ -502,6 +502,21 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
   check(!gearMenu->actions().contains(graphAction) &&
             !gearMenu->actions().contains(localGraphAction),
         QStringLiteral("Graph launchers are not loose gear-menu actions"));
+  bool sidebarShortcut = false;
+  for (auto *action : window.actions()) {
+    if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_Backslash))
+      sidebarShortcut = !gearMenu->actions().contains(action);
+    check(action->shortcut() != QKeySequence(Qt::CTRL | Qt::Key_G) &&
+              action->shortcut() != QKeySequence(Qt::CTRL | Qt::Key_M) &&
+              action->shortcut() != QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M),
+          QStringLiteral("retired shortcuts remain unassigned"));
+  }
+  check(sidebarShortcut, QStringLiteral("sidebar shortcut works outside the gear menu"));
+  for (auto *action : gearMenu->actions()) {
+    check(!action->text().startsWith(QStringLiteral("Integrate with Linux Desktop")) &&
+              action->text() != QStringLiteral("Toggle Sidebar"),
+          QStringLiteral("gear menu omits desktop integration and sidebar toggles"));
+  }
 
   check(sidebar->sizePolicy().horizontalPolicy() != QSizePolicy::Ignored,
         QStringLiteral("sidebar preserves its header-derived minimum width"));
@@ -534,7 +549,6 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
   bool spellingLanguagePopupOpaque = false;
   bool fontPopupOpaque = false;
   bool spellingManagerSeen = false;
-  bool clearMascotsSettingSeen = false;
   bool settingsAllowsPointerOutside = false;
   QTimer::singleShot(0, [&] {
     auto *dialog = activeTestDialog();
@@ -553,9 +567,6 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
     auto *manageLanguages = dialog ? dialog->findChild<QPushButton *>(
                                          QStringLiteral("manageSpellLanguages"))
                                    : nullptr;
-    auto *clearMascots = dialog ? dialog->findChild<QPushButton *>(
-                                      QStringLiteral("clearAllMascots"))
-                                : nullptr;
     auto *fontFamily = dialog ? dialog->findChild<QFontComboBox *>() : nullptr;
     const QString settingsScreenshot =
         QString::fromLocal8Bit(qgetenv("EMERALD_TEST_SETTINGS_SCREENSHOT"));
@@ -567,7 +578,6 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
     settingsAllowsPointerOutside =
         dialog && !dialog->isModal() &&
         dialog->windowModality() == Qt::NonModal;
-    clearMascotsSettingSeen = clearMascots && clearMascots->isEnabled();
     spellingControlsSeen = spellEnabled && spellLanguage && manageLanguages &&
                            spellEnabled->isChecked() &&
                            spellLanguage->property("selectedLanguages")
@@ -650,8 +660,6 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
         QStringLiteral("the font-family popup is fully opaque"));
   check(spellingManagerSeen,
         QStringLiteral("language manager lists bundled and optional packs"));
-  check(clearMascotsSettingSeen,
-        QStringLiteral("Settings exposes vault-wide mascot clearing"));
   check(waitUntil(
             [pages, graphPage] { return pages->currentWidget() == graphPage; }),
         QStringLiteral("Settings can open the Graph View"));

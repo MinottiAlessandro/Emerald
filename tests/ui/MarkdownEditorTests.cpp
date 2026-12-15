@@ -8,7 +8,7 @@
 #include "ui/MathRender.h"
 
 #include "core/Perf.h"
-#include "core/MascotSeed.h"
+#include "core/MarkdownComment.h"
 #include "core/SpellChecker.h"
 
 #include <QAbstractItemView>
@@ -2582,14 +2582,14 @@ int main(int argc, char **argv) {
               visibleComment.fontItalic(),
           QStringLiteral("comment styling should remain stable while its "
                          "source is edited"));
-    check(editor.bodyText().contains(QStringLiteral("Visible  tail")) &&
-              !editor.bodyText().contains(QStringLiteral("private inline")) &&
-              !editor.bodyText().contains(QStringLiteral("private heading")) &&
-              editor.bodyText().contains(
+    check(MarkdownComment::strip(editor.toPlainText()).contains(QStringLiteral("Visible  tail")) &&
+              !MarkdownComment::strip(editor.toPlainText()).contains(QStringLiteral("private inline")) &&
+              !MarkdownComment::strip(editor.toPlainText()).contains(QStringLiteral("private heading")) &&
+              MarkdownComment::strip(editor.toPlainText()).contains(
                   QStringLiteral("`<!-- literal inline code -->`")) &&
-              editor.bodyText().contains(
+              MarkdownComment::strip(editor.toPlainText()).contains(
                   QStringLiteral("<!-- literal fenced code -->")) &&
-              editor.bodyText().contains(
+              MarkdownComment::strip(editor.toPlainText()).contains(
                   QStringLiteral("<!-- literal math -->")),
           QStringLiteral("comment-free body text should retain literal code "
                          "and math examples"));
@@ -2699,13 +2699,6 @@ int main(int argc, char **argv) {
     check(editor.toPlainText() == commentedTable,
           QStringLiteral("leaving a table-shaped comment must not auto-format "
                          "its private source"));
-
-    editor.setPlainText(MascotSeed::line(42) +
-                        QStringLiteral("\nBody <!-- private --> text"));
-    check(editor.mascotSeed() == 42 &&
-              editor.bodyText() == QStringLiteral("Body  text"),
-          QStringLiteral("the mascot header should remain compatible while "
-                         "ordinary comments are generalized"));
 
     // Standard Markdown links retain their link styling while inheriting both
     // explicit ~~strikethrough~~ and a completed task's strike effect.

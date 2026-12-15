@@ -10,7 +10,6 @@
 #include "core/ContentSecurity.h"
 #include "core/MarkdownComment.h"
 #include "core/MarkdownImage.h"
-#include "core/MascotSeed.h"
 #include "core/Perf.h"
 #include "core/SpellChecker.h"
 #include "core/WikiLink.h"
@@ -615,7 +614,6 @@ MarkdownEditor::MarkdownEditor(QWidget *parent) : QTextEdit(parent) {
         dismissCompletionIfOutOfContext();
         updateActiveHighlight();
         viewport()->update(); // repaint bullets as the active line moves
-        updateMascotLineState(); // reveal/hide the header line as the caret moves
 
         const int cur = textCursor().blockNumber();
         if (!m_prettifying && cur != m_lastCursorBlock) {
@@ -674,7 +672,6 @@ MarkdownEditor::MarkdownEditor(QWidget *parent) : QTextEdit(parent) {
         updateActiveHighlight();
         if (!m_applyingFolds && !m_folds.isEmpty())
             reapplyFolds();
-        updateMascotLineState(); // keep the header hidden and the seed in sync
     });
     connect(document(), &QTextDocument::contentsChange, this,
             [this](int position, int charsRemoved, int charsAdded) {
@@ -720,7 +717,6 @@ void MarkdownEditor::setPlainText(const QString &text) {
         // synchronous rehighlight here only parses every wiki link a second
         // time before the rendered document can be shown.
         rebuildReadDocument(0.0);
-        updateMascotLineState();
         return;
     }
 
@@ -1787,7 +1783,7 @@ QPair<int, int> MarkdownEditor::highlightSearchMatches(const QString &query) {
 
 void MarkdownEditor::revealSourceMatch(int position, int length) {
     QTextCursor cursor(m_sourceDocument);
-    const int start = qBound(firstContentPosition(), position,
+    const int start = qBound(0, position,
                              m_sourceDocument->characterCount() - 1);
     cursor.setPosition(start);
     cursor.setPosition(
@@ -1941,7 +1937,6 @@ void MarkdownEditor::setReadMode(bool enabled) {
             m_highlighter->resume();
         updateActiveHighlight();
         applyVisualBlockFormats();
-        updateMascotLineState();
         restoreReadScrollPosition(scrollAnchor);
         // Release the rendered text promptly; edit mode keeps only the small
         // empty document shell until Read Mode is entered again.
@@ -2800,83 +2795,6 @@ void MarkdownEditor::ignoreSpellingForSession(const QString &word) {
     m_spellChecker->ignoreForSession(word);
     if (m_highlighter)
         m_highlighter->rehighlight();
-}
-
-QTextBlock MarkdownEditor::mascotBlock() const {
-    const QTextBlock first = m_sourceDocument->firstBlock();
-    return (first.isValid() && MascotSeed::fromLine(first.text()) != 0)
-               ? first
-               : QTextBlock();
-}
-
-quint64 MarkdownEditor::mascotSeed() const {
-    return MascotSeed::fromLine(m_sourceDocument->firstBlock().text());
-}
-
-QString MarkdownEditor::mascotKind() const {
-    return MascotSeed::kindFromLine(m_sourceDocument->firstBlock().text());
-}
-
-int MarkdownEditor::firstContentPosition() const {
-    const QTextBlock mb = mascotBlock();
-    if (mb.isValid() && mb.next().isValid())
-        return mb.next().position();
-    return 0;
-}
-
-QString MarkdownEditor::bodyText() const {
-    // Preserve the historic mascot-body hash: its dedicated first line and
-    // trailing newline disappear as one unit, then ordinary comments are
-    // removed while retaining their structural newlines.
-    return MarkdownComment::strip(MascotSeed::strip(toPlainText()));
-}
-
-void MarkdownEditor::setMascot(quint64 seed, const QString &kind) {
-    const QTextBlock mb = mascotBlock();
-    QTextCursor c(m_sourceDocument);
-    c.beginEditBlock();
-    if (seed == 0) {
-        if (mb.isValid()) { // drop the header line and its trailing newline
-            c.movePosition(QTextCursor::Start);
-            c.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor);
-            c.removeSelectedText();
-        }
-    } else if (mb.isValid()) { // replace the existing header line's text
-        c.setPosition(mb.position());
-        c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-        c.insertText(MascotSeed::line(seed, kind));
-    } else { // insert a fresh header line above all existing content
-        c.movePosition(QTextCursor::Start);
-        c.insertText(MascotSeed::line(seed, kind) + QLatin1Char('\n'));
-    }
-    c.endEditBlock();
-    if (m_readMode)
-        rebuildReadDocument(currentScrollRatio());
-    updateMascotLineState(); // hide the line + emit mascotSeedChanged
-}
-
-void MarkdownEditor::updateMascotLineState() {
-    QTextBlock mb = mascotBlock();
-
-    // Keep the header line hidden unless the caret rests on it (revealed via Up
-    // at the top of the file). Toggling visibility needs a full relayout.
-    if (mb.isValid()) {
-        const bool onIt = !m_readMode && textCursor().blockNumber() == 0;
-        if (mb.isVisible() != onIt) {
-            mb.setVisible(onIt);
-            m_sourceDocument->markContentsDirty(
-                0, m_sourceDocument->characterCount());
-            viewport()->update();
-        }
-    }
-
-    const quint64 seed = mb.isValid() ? MascotSeed::fromLine(mb.text()) : 0;
-    const QString kind = mb.isValid() ? MascotSeed::kindFromLine(mb.text()) : QString();
-    if (seed != m_mascotSeed || kind != m_mascotKind) {
-        m_mascotSeed = seed;
-        m_mascotKind = kind;
-        emit mascotSeedChanged(seed); // MainWindow re-reads the kind from us
-    }
 }
 
 QString MarkdownEditor::wikiContextPrefix(bool *inContext) const {
@@ -3860,28 +3778,6 @@ void MarkdownEditor::keyPressEvent(QKeyEvent *event) {
         }
     }
 #endif
-
-    // Up at the very top of the body reveals the hidden mascot header line so it
-    // can be read or edited. Moving the caret onto it un-hides it (see
-    // updateMascotLineState); pressing Down again re-hides it.
-    if (event->key() == Qt::Key_Up && !m_completer->popup()->isVisible() &&
-        !(event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier |
-                                Qt::AltModifier | Qt::MetaModifier))) {
-        const QTextBlock mb = mascotBlock();
-        const QTextCursor c = textCursor();
-        if (mb.isValid() && !mb.isVisible() && !c.hasSelection() &&
-            c.block() == mb.next()) {
-            const QTextLine line =
-                c.block().layout()->lineForTextPosition(c.positionInBlock());
-            if (!line.isValid() || line.lineNumber() == 0) {
-                QTextCursor m(mb);
-                m.movePosition(QTextCursor::EndOfBlock);
-                setTextCursor(m); // un-hides block 0 via updateMascotLineState
-                ensureCursorVisible();
-                return;
-            }
-        }
-    }
 
     // Ctrl+Enter: open a new line below without splitting the current one. Move
     // to the line end first, then reuse the normal Enter logic so a list keeps

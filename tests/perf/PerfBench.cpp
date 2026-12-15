@@ -3,7 +3,6 @@
 #include "core/Vault.h"
 #include "ui/GraphView.h"
 #include "ui/MarkdownEditor.h"
-#include "ui/Mascot.h"
 #include "ui/MathRender.h"
 
 #include <QApplication>
@@ -259,9 +258,6 @@ QString noteBody(int index, int wordsPerNote, int noteCount,
 
     QString body;
     QTextStream out(&body);
-    if (index % 7 == 0)
-        out << "<!-- mascot: " << quint64(index + 1) * 2654435761ULL << " -->\n";
-
     if (richProfile(profile)) {
         out << "---\n";
         out << "title: Synthetic Note " << index << "\n";
@@ -731,21 +727,6 @@ int main(int argc, char **argv) {
               }),
               QStringLiteral("ms"));
 
-    addMetric(metrics, QStringLiteral("mascot_render_unique_500"),
-              timeMs([&] {
-                  for (int i = 0; i < 500; ++i)
-                      Mascot::renderPixmap(quint64(i + 1) * 11400714819323198485ULL,
-                                           QString(), QSize(176, 196));
-              }),
-              QStringLiteral("ms"));
-    addMetric(metrics, QStringLiteral("mascot_render_repeated_500"),
-              timeMs([&] {
-                  const quint64 seed = 11400714819323198485ULL;
-                  for (int i = 0; i < 500; ++i)
-                      Mascot::renderPixmap(seed, QString(), QSize(176, 196));
-              }),
-              QStringLiteral("ms"));
-    addCurrentRssMetric(QStringLiteral("rss_after_mascot_current"));
     addPeakRssMetric(QStringLiteral("rss_final"));
 
     QJsonObject root;

@@ -2,7 +2,6 @@
 
 #include "MarkdownComment.h"
 #include "MarkdownWikiLinkScanner.h"
-#include "MascotSeed.h"
 #include "Perf.h"
 #include "WikiLink.h"
 #include <QDir>
@@ -98,23 +97,6 @@ bool Vault::writeNewFile(const QString &path, const QByteArray &bytes,
     }
     file.setAutoRemove(false);
     return true;
-}
-
-QStringList Vault::clearMascots(QStringList *failedPaths) const {
-    if (failedPaths)
-        failedPaths->clear();
-    QStringList changed;
-    for (const Note &note : m_notes) {
-        const QString content = read(note.path);
-        const QString cleared = MascotSeed::strip(content);
-        if (cleared == content)
-            continue;
-        if (write(note.path, cleared))
-            changed.append(note.path);
-        else if (failedPaths)
-            failedPaths->append(note.path);
-    }
-    return changed;
 }
 
 QString Vault::resolveExistingFileWithinRoot(const QString &relativePath) const {

@@ -1,6 +1,5 @@
 #include "core/ContentSecurity.h"
 #include "core/MarkdownComment.h"
-#include "core/MascotSeed.h"
 #include "core/Perf.h"
 #include "core/Vault.h"
 #include "core/WikiLink.h"
@@ -39,12 +38,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data,
     Vault::replaceLinkTargets(input, oldTitle, newTitle);
     Vault::titleFromPath(input.left(4096));
 
-    const qsizetype newline = input.indexOf(QLatin1Char('\n'));
-    const QString firstLine =
-        (newline < 0 ? input : input.left(newline)).left(4096);
-    MascotSeed::fromLine(firstLine);
-    MascotSeed::kindFromLine(firstLine);
-    MascotSeed::strip(input);
     MarkdownComment::ranges(input);
     MarkdownComment::strip(input);
 

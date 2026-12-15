@@ -745,8 +745,7 @@ QFileDialog QToolButton:hover {
     color: #e1f4ea;
     border-color: #315140;
 }
-QFileDialog QToolButton:focus,
-QToolButton#mascotGalleryItem:focus {
+QFileDialog QToolButton:focus {
     border-color: #39bd79;
 }
 /* Qt renders combo-box popups as separate top-level windows, so a QDialog
@@ -783,21 +782,6 @@ QFrame#settingsSection QAbstractItemView#fontFamilyPopup::item:selected {
     color: #e1f4ea;
 }
 
-/* The gallery uses the shared dialog shell with dense selectable cards. */
-QToolButton#mascotGalleryItem {
-    background: #121512;
-    color: #aac5b7;
-    border: 1px solid #263c31;
-    border-radius: 6px;
-    padding: 7px;
-    font-size: 12px;
-}
-QToolButton#mascotGalleryItem:hover {
-    background: #18241e;
-    color: #e1f4ea;
-    border-color: #47715a;
-}
-
 /* Transient toast notice that floats over the bottom of the editor and
    auto-hides — replaces the old persistent status bar. */
 QLabel#toast {
@@ -807,13 +791,6 @@ QLabel#toast {
     border-radius: 8px;
     padding: 6px 14px;
     font-size: 13px;
-}
-
-/* The per-note mascot paints its own creature with QPainter; the widget itself
-   must stay transparent (overriding the global QWidget background) so only the
-   creature shows, with the editor visible around it. */
-QWidget#mascot {
-    background: transparent;
 }
 
 QScrollBar:vertical {

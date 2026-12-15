@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Emerald VERSION 2.3.1 LANGUAGES CXX)
+project(Emerald VERSION 2.3.2 LANGUAGES CXX)
 
 # Native package metadata stays numeric, while development builds may append a
 # SemVer prerelease suffix to the version shown by Emerald and its updater.
@@ -144,8 +144,6 @@ add_executable(emerald WIN32 MACOSX_BUNDLE
   src/core/RuntimeEnvironment.cpp
   src/core/StandaloneFile.h
   src/core/StandaloneFile.cpp
-  src/core/LegacyMascotMigration.h
-  src/core/LegacyMascotMigration.cpp
   src/core/Vault.h
   src/core/Vault.cpp
   src/core/VaultSettings.h
@@ -163,7 +161,6 @@ add_executable(emerald WIN32 MACOSX_BUNDLE
   src/core/SpellChecker.h
   src/core/SpellChecker.cpp
   src/core/Perf.h
-  src/core/MascotSeed.h
   src/core/MarkdownComment.h
   src/core/MarkdownImage.h
   src/core/MarkdownImage.cpp
@@ -186,10 +183,6 @@ add_executable(emerald WIN32 MACOSX_BUNDLE
   src/ui/MarkdownReadRenderer.cpp
   src/ui/MarkdownReadObjectRenderer.h
   src/ui/MarkdownReadObjectRenderer.cpp
-  src/ui/Mascot.h
-  src/ui/Mascot.cpp
-  src/ui/MascotCatalog.h
-  src/ui/MascotCatalog.cpp
   src/ui/MarkdownHighlighter.h
   src/ui/MarkdownHighlighter.cpp
   src/ui/MarkdownStyle.h
@@ -384,7 +377,6 @@ if(EMERALD_BUILD_PERF_TESTS)
     src/core/MarkdownWikiLinkScanner.cpp
     src/core/LinkGraphIndex.h
     src/core/LinkGraphIndex.cpp
-    src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/MarkdownImage.h
     src/core/MarkdownImage.cpp
@@ -408,10 +400,6 @@ if(EMERALD_BUILD_PERF_TESTS)
     src/ui/MarkdownStyle.h
     src/ui/MathRender.h
     src/ui/MathRender.cpp
-    src/ui/Mascot.h
-    src/ui/Mascot.cpp
-    src/ui/MascotCatalog.h
-    src/ui/MascotCatalog.cpp
     resources/resources.qrc
   )
   target_include_directories(emerald_perf_tests PRIVATE src)
@@ -435,7 +423,6 @@ if(EMERALD_BUILD_EDITOR_TESTS)
     tests/ui/MarkdownEditorTests.cpp
     src/core/ContentSecurity.h
     src/core/ContentSecurity.cpp
-    src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/MarkdownImage.h
     src/core/MarkdownImage.cpp
@@ -492,8 +479,6 @@ if(EMERALD_BUILD_EDITOR_TESTS)
     src/core/ContentSecurity.cpp
     src/core/StandaloneFile.h
     src/core/StandaloneFile.cpp
-    src/core/LegacyMascotMigration.h
-    src/core/LegacyMascotMigration.cpp
     src/core/LinuxUpdate.h
     src/core/LinuxUpdate.cpp
     src/core/Vault.h
@@ -513,7 +498,6 @@ if(EMERALD_BUILD_EDITOR_TESTS)
     src/core/SpellChecker.h
     src/core/SpellChecker.cpp
     src/core/Perf.h
-    src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/MarkdownImage.h
     src/core/MarkdownImage.cpp
@@ -536,10 +520,6 @@ if(EMERALD_BUILD_EDITOR_TESTS)
     src/ui/MarkdownReadRenderer.cpp
     src/ui/MarkdownReadObjectRenderer.h
     src/ui/MarkdownReadObjectRenderer.cpp
-    src/ui/Mascot.h
-    src/ui/Mascot.cpp
-    src/ui/MascotCatalog.h
-    src/ui/MascotCatalog.cpp
     src/ui/MarkdownHighlighter.h
     src/ui/MarkdownHighlighter.cpp
     src/ui/MarkdownStyle.h
@@ -642,7 +622,6 @@ if(EMERALD_BUILD_CORE_TESTS)
   add_test(NAME emerald_markdown_image_tests COMMAND emerald_markdown_image_tests)
 
   set(emerald_vault_test_sources
-    src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/Note.h
     src/core/Perf.h
@@ -697,9 +676,6 @@ if(EMERALD_BUILD_SECURITY_TESTS)
     tests/security/SecurityTests.cpp
     src/core/ContentSecurity.h
     src/core/ContentSecurity.cpp
-    src/core/LegacyMascotMigration.h
-    src/core/LegacyMascotMigration.cpp
-    src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/Note.h
     src/core/Vault.h
@@ -718,7 +694,7 @@ endif()
 
 # --- Parser fuzzing -------------------------------------------------------
 # Clang's libFuzzer continuously mutates note-controlled strings through the
-# shared URL, wiki-link, filename, and mascot parsers.
+# shared URL, wiki-link, and filename parsers.
 option(EMERALD_BUILD_FUZZ_TESTS "Build Clang/libFuzzer security harnesses" OFF)
 if(EMERALD_BUILD_FUZZ_TESTS)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -728,7 +704,6 @@ if(EMERALD_BUILD_FUZZ_TESTS)
     tests/fuzz/FuzzCore.cpp
     src/core/ContentSecurity.h
     src/core/ContentSecurity.cpp
-    src/core/MascotSeed.h
     src/core/MarkdownComment.h
     src/core/Note.h
     src/core/Perf.h

@@ -29,7 +29,7 @@ Plain `.md` files · inline live preview · local spell check · Linux · macOS 
 ## Emerald at a glance
 
 <p align="center">
-  <img src="docs/screenshots/read-mode-overview.png" alt="Emerald displaying a Markdown note in Read Mode with a callout, tasks, nested lists, a rendered table, highlighted text, math, code, wiki links, and a note mascot" width="100%">
+  <img src="docs/screenshots/read-mode-overview.png" alt="Emerald displaying a Markdown note in Read Mode with a callout, tasks, nested lists, a rendered table, highlighted text, math, code and wiki links" width="100%">
   <br>
   <sub>Read Mode turns plain Markdown into a focused view with callouts, tasks, tables, math, code, wiki links, and more.</sub>
 </p>
@@ -80,7 +80,6 @@ it opens or installs a download.
 - 🕸️ **A fast, in-pane Graph View** for exploring the links and neighborhoods across a vault without opening another window.
 - 🔍 **Instant full-text search** over the whole vault, backed by an in-memory inverted index.
 - 🧮 **Math, built in.** Inline `$…$` and display `$$…$$` LaTeX render live — fractions, roots, matrices, accents — with no extra dependencies.
-- 🐾 **A mascot per note.** Each note can grow its own little procedurally drawn creature in the corner — a memorable face to recall it by.
 - 🪶 **Tiny dependency footprint.** Qt 6 plus a private Hunspell engine; built to stay small, fast, local, and maintainable.
 
 ---
@@ -122,20 +121,13 @@ it opens or installs a download.
 - **Templates** — point **Settings → Templates folder** at a folder in the vault, then **Insert Template…** (`Ctrl+T`) opens a quick picker of every note under it (sub-folders included) and drops the chosen one in at the caret. Templates can carry `{{date}}`, `{{time}}` and `{{title}}` placeholders — each filled in on insert; `{{date}}`/`{{time}}` take an optional Moment.js-style format after a colon (e.g. `{{date:YYYY/MM/DD}}`, `{{time:HH:mm:ss}}`).
 - **Debounced autosave** plus **external-edit detection** — Emerald reloads notes changed outside the app. Each vault remembers its last note, while the vault switcher orders folders by recent activity and relaunch restores the last vault that was actually closed.
 
-**Mascots**
-- **A creature per note** — an optional, procedurally drawn mascot in the bottom-right corner, seeded from the note's title and text (rendered live from the seed by default — no image files needed). Around three dozen archetypes spanning ordinary animals, mythological creatures, and objects. Hover for a gentle blink and bob.
-- **Gallery & control** — click a mascot (or press **Ctrl+G**) for a vault-wide **gallery** (click any creature to jump to its note). **Generate** (**Ctrl+M**) / **Delete** (**Ctrl+Shift+M**) from the gear menu; auto-generation once a note passes a character count is opt-in under **Settings → Mascot**. Deleting a note's mascot stops auto-generation from recreating it for that note — generate one by hand (**Ctrl+M**) to resume. **Clear all mascots** removes every mascot seed from the open vault and turns automatic generation off.
-- **Bring your own creatures** — drop a folder of SVGs into your mascots folder (`creatures/<name>/body.svg`, plus optional `topper`/`eyes`/`mouth`/… layers) and Emerald discovers it and starts rolling your creature into the mix alongside the built-ins — no rebuild. The chosen creature is recorded in the note so it stays reproducible and travels with the file, falling back to a built-in on a machine that doesn't have the art.
-- **Or bring your own images** — prefer hand-drawn or AI-generated art? Drop square images (PNG/JPG/WEBP) into an `images/` folder inside your mascots folder and switch on **Use Image Mascots** in the gear menu. Each note then shows one of your images — picked deterministically by its seed — as a rounded tile instead of the procedural creature. Like custom creatures, the images live on your machine (not in the vault), so a note falls back to its procedural mascot where the images aren't present.
-- **Stored in the note itself** — the seed lives in a hidden first line (`<!-- mascot: … -->`), invisible in any other Markdown viewer, so mascots travel with your notes and leave no separate metadata behind. Press **↑** at the top of a note to reveal the line; edit or delete the seed by hand and the creature follows.
-
 **Polish**
 - **No menubar** — a gear at the bottom of the sidebar holds settings and file actions; everything has a shortcut.
 - **Hold-to-view shortcut cheatsheet** — keep `Alt+X` pressed for a centered, categorized reference, then release either key to dismiss it without losing focus.
 - **Responsive layout** — at narrow widths, the folder tree and editor become separate full-width views with compact Notes/Editor navigation and always-available new-note, search, and gear controls.
 - **Adjustable editor font** (family + size, persisted), fixed or full-width columns, and **line spacing**; heading sizes scale with the font.
 - **Smooth scrolling** — mouse-wheel steps ease between pixel positions; high-resolution trackpad deltas remain native and direct, and Read Mode's ↑/↓ movement uses the same pixel-based viewport.
-- **Pointer-friendly dialogs** — Settings, confirmations, galleries, file/color pickers, update messages, and other dialogs leave the desktop pointer free instead of using a compositor-level modal grab.
+- **Pointer-friendly dialogs** — Settings, confirmations, file/color pickers, update messages, and other dialogs leave the desktop pointer free instead of using a compositor-level modal grab.
 - **Stable and Development updates** — choose a release channel under **Settings → Updates**. Emerald quietly checks that channel once at startup and notifies you only when a newer release is available; **Check for Updates…** remains available for an immediate manual check. Stable remains the default; Development receives early test builds and later stable releases. Verified updates install and restart automatically on macOS and Linux, with download percentage shown clearly beside the progress bar; native Linux builds are promoted to a self-contained per-user AppImage at `~/.local/bin/emerald`, with no `sudo`. After an upgrade, Emerald opens an offline **What's New** panel once; the same notes remain available from the gear menu.
 - **Application themes** — switch between the built-in Dark and Light palettes or create named custom themes with a live preview and per-role colors.
 
@@ -176,9 +168,6 @@ it opens or installs a download.
 | Indent / outdent list item | `Tab` / `Shift+Tab` |
 | Font size up / down / reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
 | Toggle sidebar | `Ctrl+\` |
-| Mascot gallery | `Ctrl+G` |
-| Generate mascot | `Ctrl+M` |
-| Delete mascot | `Ctrl+Shift+M` |
 | Quit | `Ctrl+Q` |
 
 > `Ctrl+Delete` stays the usual delete-word-forward; Delete note is the deliberate `Ctrl+Shift+Backspace`.

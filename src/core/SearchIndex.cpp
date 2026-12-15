@@ -112,8 +112,7 @@ void SearchIndex::rebuild(const Vault &vault) {
     clear();
     for (const Note &n : vault.notes()) {
         const int id = m_nextId++;
-        // Mask comments without shifting source offsets, including the mascot
-        // header, so each indexed occurrence maps back to the editor.
+        // Mask comments without shifting source offsets in the editor.
         const QString body = searchableContent(vault.read(n.path));
         m_docs.insert(id, Doc{n.path, n.title, {}});
         m_byPath.insert(n.path, id);
