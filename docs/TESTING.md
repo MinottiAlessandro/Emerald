@@ -115,7 +115,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] A symbol command sample (Greek, arrows) renders.
 
 ## 7a. Images
-- [ ] **Insert Image** (`Ctrl+Shift+I`, gear menu, or editor context menu)
+- [ ] **Insert Image** (`Ctrl+Shift+I`, **Gear → Note**, or editor context menu)
       inserts selected images. A file outside the vault is copied to a unique
       path under `_attachments`; a file already inside the vault is referenced
       in place, and the inserted Markdown path is relative to the note.
@@ -139,7 +139,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] `[[Note]]` renders, click jumps to the target.
 - [ ] A wrapped link remains clickable only on its rendered text; blank space after it does nothing.
 - [ ] `[[Note]]` to a non-existent note auto-creates it.
-- [ ] With **Settings → New notes in** set to a sub-folder, clicking a
+- [ ] With **Settings → Vault → New notes in** set to a sub-folder, clicking a
       non-existent `[[Note]]` creates it in that folder (not the vault root).
 - [ ] `[[Note|alias]]` shows just the alias.
 - [ ] Typing `[[` pops fuzzy autocomplete of existing titles; selecting inserts it.
@@ -147,7 +147,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] **Insert link** (`Ctrl+K`) — wraps selection as `[sel]()` (caret in parens) or inserts `[]()` (caret in brackets). ★
 - [ ] **Back / Forward** (`Alt+←` / `Alt+→`), mouse side buttons, and sidebar arrows all navigate history.
 - [ ] **Quick Jump** — hold `Alt` briefly and confirm every visible wiki/external link receives a hint in `QWERTYUIOPASDFGHJKLZXCVBNM` order. Keep holding `Alt`, type a hint, and confirm that link opens. With more than 26 visible links, confirm all hints become fixed-width two-key sequences. Releasing `Alt`, pressing Escape, or changing focus dismisses them. ◆
-- [ ] **Broken Links** (`Ctrl+Shift+B`, gear menu, or **Settings → Vault → Broken links → Review…**) opens a search-style popup. Confirm missing targets and targets containing only whitespace are labelled correctly; populated targets and links inside inline/fenced code are absent. Type to filter, then press Enter or click a row and confirm its source note opens with the exact `[[link]]` selected. An issue-free vault shows “No broken links found”. ◆
+- [ ] **Broken Links** (`Ctrl+Shift+B` or **Gear → Vault → Broken Links…**) opens a search-style popup. Confirm missing targets and targets containing only whitespace are labelled correctly; populated targets and links inside inline/fenced code are absent. Type to filter, then press Enter or click a row and confirm its source note opens with the exact `[[link]]` selected. An issue-free vault shows “No broken links found”. ◆
 
 ## 9. Search
 - [ ] **Find in note** (`Ctrl+F`) highlights all matches at once, with a slightly lighter current match, in both Edit and Read Mode (including code blocks). Enter and Shift+Enter step through matches and update `current / total`; clearing the query or closing Find removes the highlights. The configured font and text size stay unchanged throughout. The input has no inner border.
@@ -157,8 +157,8 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] Enter keeps the previewed note and match. Esc restores the note, selection, and scroll position where search began in Edit and Read Mode. Temporary previews do not fill Back/Forward history. Opening another search utility cancels the preview.
 
 ## 9a. Graph View
-- [ ] **Open Graph View** (`Ctrl+Shift+G` or **Settings → Vault → Graph view → Open global**). It replaces the note in the central pane; no dialog, dock, or second top-level window appears. ◆
-- [ ] **Open Local Graph** from **Settings → Vault → Graph view → Open local**. The dedicated Graph buttons are absent from both the sidebar footer and mobile toolbar.
+- [ ] **Open Graph View** (`Ctrl+Shift+G` or **Gear → Vault → Global Graph**). It replaces the note in the central pane; no dialog, dock, or second top-level window appears. ◆
+- [ ] **Open Local Graph** from **Gear → Note → Local Graph**. The dedicated Graph buttons are absent from both the sidebar footer and mobile toolbar.
 - [ ] The **Graph** title, left-aligned search field, and graph controls occupy one header row. The visible note/link totals remain pinned to the bottom-right, including while a selected note's details appear at bottom-left.
 - [ ] The graph canvas meets the sidebar's painted divider with no transparent gutter; after fully collapsing the sidebar, the graph likewise reaches the left divider/edge without a persistent gap. Returning to a note restores the wider resize target.
 - [ ] The global graph includes every Markdown note, including orphans. Wiki-link aliases and heading fragments resolve to the target note; links in inline/fenced code do not appear. Repeated links form one stronger edge. ◆
@@ -173,7 +173,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] On a narrow/mobile window, Graph View still occupies the editor side, the filters collapse into a compact menu, tap selects, a second tap opens, drag pans, and pinch zooms.
 
 ## 10. Templates
-- [ ] **Settings → Templates folder** points at a folder in the vault.
+- [ ] **Settings → Vault → Templates folder** points at a folder in the vault.
 - [ ] **Insert Template…** (`Ctrl+T`) opens a picker of every note under it (sub-folders included). ★
 - [ ] Chosen template drops in at the caret.
 - [ ] Placeholders fill on insert: `{{date}}`, `{{time}}`, `{{title}}`.
@@ -185,7 +185,9 @@ move the caret back onto the line, confirm the raw markers reappear.
       here (confirmations, name prompts, spelling/theme editors,
       file/color pickers, What's New, and update dialogs). The pointer remains
       free and no dialog creates a desktop-level confinement/grab.
-- [ ] Settings dialog shows shortcut labels next to actions where applicable. ★
+- [ ] The gear shows **Note**, **Find**, **Vault**, **Read Mode**, **Settings**, **Help** and **Quit** in a vault. Arrow keys open submenus and Escape returns to the first level. Check the same commands in a narrow window.
+- [ ] **Settings** shows **General**, **Editor**, **Spelling** and **Vault**. The welcome screen and standalone files hide the Vault tab and vault-only tools.
+- [ ] Preview a font change, switch tabs and open **Gear → Vault → Global Graph**. The preview stays active until you choose **OK** or **Cancel**. Check that changing Read Mode while Settings is open survives **OK**.
 - [ ] Change editor **font family + size** — applies and persists across restart.
 - [ ] **Default font** is a system monospace face on a clean profile (no saved font override). ★
 - [ ] **Line spacing** setting changes row spacing and survives note loads.
@@ -193,7 +195,7 @@ move the caret back onto the line, confirm the raw markers reappear.
       new-note folders, templates folders, and Read Mode states; switching
       between them restores each vault's own choices without adding metadata
       files to either vault.
-- [ ] **Read Mode** (`Ctrl+E` or **Settings → Vault → Read mode**) removes the
+- [ ] **Read Mode** (`Ctrl+E` or **Gear → Read Mode**) removes the
       caret and renders the current line like the rest of the note. Plain ↑/↓
       smoothly scroll the page by one visual line without moving a text cursor. ◆
 - [ ] Scroll midway through a long note in Read Mode, follow a link to another
@@ -283,7 +285,7 @@ move the caret back onto the line, confirm the raw markers reappear.
 - [ ] If the open note is **deleted** externally, Emerald notes it ("removed on disk") and doesn't silently recreate an empty file. ◆
 
 ## 14. Updates
-- [ ] **Settings → Updates → Release channel** defaults to **Stable**, persists
+- [ ] **Settings → General → Release channel** defaults to **Stable**, persists
       after restarting, and offers **Stable** and **Development**.
 - [ ] On startup, Emerald checks the selected release channel once and shows an
       update prompt only when a newer release exists. Network/API errors and an

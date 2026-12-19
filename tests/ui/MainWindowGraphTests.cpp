@@ -43,6 +43,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QSlider>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTextStream>
@@ -188,6 +189,14 @@ bool waitUntil(Predicate predicate, int timeoutMs = 3000) {
   return predicate();
 }
 
+int visibleCommandCount(const QMenu *menu) {
+  int count = 0;
+  for (auto *action : menu->actions())
+    if (action->isVisible() && !action->isSeparator())
+      ++count;
+  return count;
+}
+
 void testWelcomePage() {
   QTemporaryDir root;
   if (!root.isValid()) {
@@ -260,7 +269,13 @@ void testWelcomePage() {
     auto *title = window.findChild<QLineEdit *>("noteTitle");
     auto *save = window.findChild<QAction *>("saveAction");
     auto *create = window.findChild<QAction *>("newNoteAction");
-    if (!page || !editor || !title || !save || !create) {
+    auto *gear = window.findChild<QMenu *>("gearMenu");
+    auto *localGraph = window.findChild<QAction *>("localGraphAction");
+    auto *remove = window.findChild<QAction *>("deleteNoteAction");
+    auto *readMode = window.findChild<QAction *>("readModeAction");
+    auto *settingsAction = window.findChild<QAction *>("settingsAction");
+    if (!page || !editor || !title || !save || !create || !gear ||
+        !localGraph || !remove || !readMode || !settingsAction) {
       check(false, QStringLiteral("fresh launch has welcome and document controls"));
       return;
     }
@@ -268,21 +283,64 @@ void testWelcomePage() {
               !title->isVisible() && title->isReadOnly() &&
               !save->isEnabled() && !create->isEnabled(),
           QStringLiteral("a fresh launch cannot accept or save an orphan note"));
+    check(visibleCommandCount(gear) == 4 && !create->isVisible() &&
+              !localGraph->isVisible() && gear->actions().contains(settingsAction),
+          QStringLiteral("the welcome gear only offers vault, settings, help and quit"));
     pick(window, "welcomeOpenFolder", QString());
     window.resize(340, 540);
     QApplication::processEvents();
     check(page->isVisible() && !editor->isVisible() && !settings.contains("lastVault"),
           QStringLiteral("cancel and narrow layout keep the welcome choices"));
+    QTimer::singleShot(0, [&] {
+      auto *dialog = activeTestDialog();
+      auto *tabs = dialog ? dialog->findChild<QTabWidget *>("settingsTabs") : nullptr;
+      check(tabs && tabs->isTabVisible(2) && !tabs->isTabVisible(3),
+            QStringLiteral("vault preferences are hidden until a vault is open"));
+      if (dialog)
+        dialog->reject();
+    });
+    settingsAction->trigger();
     pick(window, "welcomeCreateFolder", root.path(), "First vault");
     const QString folder = root.filePath("First vault");
     check(QFileInfo(folder).isDir() && editor->isVisible() && !editor->isReadOnly() &&
               title->isVisible() && !title->isReadOnly() && save->isEnabled(),
           QStringLiteral("an empty vault starts a writable note even on a narrow window"));
+    check(visibleCommandCount(gear) == 7 && create->isVisible() &&
+              localGraph->isVisible() && !localGraph->isEnabled() &&
+              !remove->isEnabled(),
+          QStringLiteral("the gear shows vault tools and protects an unsaved draft"));
     title->setText("First note");
     editor->insertPlainText("Remember this");
     save->trigger();
     check(readBytes(QDir(folder).filePath("First note.md")) == "Remember this",
           QStringLiteral("the first note is saved in the selected folder"));
+    check(localGraph->isEnabled() && remove->isEnabled(),
+          QStringLiteral("saving the draft enables its note actions"));
+    QTimer::singleShot(0, [&] {
+      auto *dialog = activeTestDialog();
+      auto *tabs = dialog ? dialog->findChild<QTabWidget *>("settingsTabs") : nullptr;
+      check(tabs && tabs->isTabVisible(3),
+            QStringLiteral("opening a vault reveals its preferences"));
+      if (tabs) {
+        for (int i = 0; i < tabs->count(); ++i) {
+          tabs->setCurrentIndex(i);
+          QApplication::processEvents();
+          auto *page = qobject_cast<QScrollArea *>(tabs->currentWidget());
+          check(page && page->horizontalScrollBar()->maximum() == 0,
+                QStringLiteral("narrow settings fit the %1 tab").arg(tabs->tabText(i)));
+        }
+      }
+      readMode->trigger();
+      if (dialog)
+        dialog->accept();
+    });
+    settingsAction->trigger();
+    check(readMode->isChecked() && editor->readMode(),
+          QStringLiteral("applying settings preserves a new Read Mode choice"));
+    readMode->trigger();
+    create->trigger();
+    check(!localGraph->isEnabled() && !remove->isEnabled(),
+          QStringLiteral("a new draft clears the previous note's actions"));
     window.close();
   }
   {
@@ -941,6 +999,32 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
   check(!gearMenu->actions().contains(graphAction) &&
             !gearMenu->actions().contains(localGraphAction),
         QStringLiteral("Graph launchers are not loose gear-menu actions"));
+  auto *noteMenu = gearMenu->findChild<QMenu *>("noteMenu");
+  auto *findMenu = gearMenu->findChild<QMenu *>("findMenu");
+  auto *vaultMenu = gearMenu->findChild<QMenu *>("vaultMenu");
+  auto *helpMenu = gearMenu->findChild<QMenu *>("helpMenu");
+  auto *readMode = window.findChild<QAction *>("readModeAction");
+  check(visibleCommandCount(gearMenu) == 7 &&
+            gearMenu->actions().contains(settingsAction) && readMode &&
+            gearMenu->actions().contains(readMode) && readMode->isCheckable() &&
+            noteMenu && noteMenu->actions().contains(localGraphAction) &&
+            noteMenu->actions().contains(window.findChild<QAction *>("saveAction")) &&
+            findMenu && findMenu->actions().contains(window.findChild<QAction *>("findAction")) &&
+            vaultMenu && vaultMenu->actions().contains(graphAction) &&
+            vaultMenu->actions().contains(window.findChild<QAction *>("brokenLinksAction")) &&
+            helpMenu && helpMenu->actions().contains(window.findChild<QAction *>("whatsNewAction")),
+        QStringLiteral("the gear groups commands by task and keeps mode and settings direct"));
+  if (vaultMenu) {
+    gearMenu->popup(window.mapToGlobal(QPoint(10, 10)));
+    gearMenu->setActiveAction(vaultMenu->menuAction());
+    sendKey(gearMenu, QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    check(vaultMenu->isVisible(),
+          QStringLiteral("Right opens a gear submenu from the keyboard"));
+    sendKey(vaultMenu, QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    check(gearMenu->isVisible() && !vaultMenu->isVisible(),
+          QStringLiteral("Escape returns to the compact gear menu"));
+    gearMenu->hide();
+  }
   bool sidebarShortcut = false;
   for (auto *action : window.actions()) {
     if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_Backslash))
@@ -982,7 +1066,9 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
   QApplication::processEvents();
 
   const int topLevels = QApplication::topLevelWidgets().size();
-  bool settingsGraphControlsSeen = false;
+  bool settingsPagesSeen = false;
+  bool previewPreserved = false;
+  const int initialFontSize = editor->font().pointSize();
   bool spellingControlsSeen = false;
   bool spellingLanguagePopupStaysOpen = false;
   bool spellingLanguagePopupOpaque = false;
@@ -991,12 +1077,8 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
   bool settingsAllowsPointerOutside = false;
   QTimer::singleShot(0, [&] {
     auto *dialog = activeTestDialog();
-    auto *openGlobal = dialog ? dialog->findChild<QPushButton *>(
-                                    QStringLiteral("settingsOpenGraph"))
-                              : nullptr;
-    auto *openLocal = dialog ? dialog->findChild<QPushButton *>(
-                                   QStringLiteral("settingsOpenLocalGraph"))
-                             : nullptr;
+    auto *tabs = dialog ? dialog->findChild<QTabWidget *>("settingsTabs") : nullptr;
+    auto *size = dialog ? dialog->findChild<QSpinBox *>("editorFontSize") : nullptr;
     auto *spellEnabled = dialog ? dialog->findChild<QCheckBox *>(
                                       QStringLiteral("spellCheckEnabled"))
                                 : nullptr;
@@ -1013,12 +1095,18 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
       QApplication::processEvents();
       dialog->grab().save(settingsScreenshot);
     }
-    settingsGraphControlsSeen = openGlobal && openLocal;
+    settingsPagesSeen = tabs && tabs->count() == 4 && tabs->currentIndex() == 0 &&
+                        tabs->currentWidget()->findChild<QComboBox *>("appTheme") &&
+                        size && !size->isVisible() && spellEnabled && !spellEnabled->isVisible() &&
+                        !dialog->findChild<QPushButton *>("settingsOpenGraph") &&
+                        !dialog->findChild<QPushButton *>("settingsOpenLocalGraph");
+    if (tabs)
+      tabs->setCurrentIndex(2);
     settingsAllowsPointerOutside =
         dialog && !dialog->isModal() &&
         dialog->windowModality() == Qt::NonModal;
     spellingControlsSeen = spellEnabled && spellLanguage && manageLanguages &&
-                           spellEnabled->isChecked() &&
+                           spellEnabled->isVisible() && spellEnabled->isChecked() &&
                            spellLanguage->property("selectedLanguages")
                                .toStringList()
                                .contains(QStringLiteral("en_US"));
@@ -1047,13 +1135,19 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
       popup->removeAction(testLanguage);
       delete testLanguage;
     }
-    if (fontFamily) {
+    if (tabs)
+      tabs->setCurrentIndex(1);
+    if (fontFamily && fontFamily->isVisible()) {
       fontFamily->showPopup();
       QApplication::processEvents();
       QAbstractItemView *fontPopup = fontFamily->view();
       fontPopupOpaque = fontPopup && widgetRendersOpaque(fontPopup->window());
       fontFamily->hidePopup();
     }
+    if (size)
+      size->setValue(initialFontSize + 1);
+    if (tabs)
+      tabs->setCurrentIndex(2);
     if (manageLanguages) {
       QTimer::singleShot(0, [&spellingManagerSeen] {
         auto *manager = activeTestDialog();
@@ -1076,15 +1170,19 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
       });
       manageLanguages->click();
     }
-    if (openGlobal)
-      openGlobal->click();
-    else if (dialog)
+    graphAction->trigger();
+    previewPreserved = dialog && dialog->isVisible() && size &&
+                       editor->font().pointSize() == initialFontSize + 1 &&
+                       pages->currentWidget() == graphPage;
+    if (dialog)
       dialog->reject();
   });
   settingsAction->trigger();
-  check(settingsGraphControlsSeen,
-        QStringLiteral("Settings > Vault contains Global and Local Graph "
-                       "launchers"));
+  check(settingsPagesSeen,
+        QStringLiteral("Settings presents one preference category at a time"));
+  check(previewPreserved && editor->font().pointSize() == initialFontSize,
+        QStringLiteral("switching tabs and opening a graph preserves the live "
+                       "preview until Cancel"));
   check(settingsAllowsPointerOutside,
         QStringLiteral("Settings is non-modal and does not confine the pointer"));
   check(spellingControlsSeen,
@@ -1101,7 +1199,7 @@ void testInPaneGraphNavigation(const QString &settingsRoot) {
         QStringLiteral("language manager lists bundled and optional packs"));
   check(waitUntil(
             [pages, graphPage] { return pages->currentWidget() == graphPage; }),
-        QStringLiteral("Settings can open the Graph View"));
+        QStringLiteral("the Vault action opens Graph View"));
   check(pages->currentWidget() == graphPage && graphPage->isVisible(),
         QStringLiteral("Graph View replaces the note in the central stack"));
   check(QApplication::topLevelWidgets().size() == topLevels,
@@ -2042,30 +2140,36 @@ void testFullWidthEditorPreference() {
       auto *lineSpacing = dialog ? dialog->findChild<QSpinBox *>(
                                        QStringLiteral("editorLineSpacing"))
                                  : nullptr;
+      auto *tabs = dialog ? dialog->findChild<QTabWidget *>("settingsTabs") : nullptr;
+      if (tabs)
+        tabs->setCurrentIndex(1);
       auto *settingsScroll =
-          dialog ? dialog->findChild<QScrollArea *>() : nullptr;
-      auto *fileOrder = dialog ? dialog->findChild<QComboBox *>(
-                                     QStringLiteral("fileTreeSort"))
-                               : nullptr;
-      controlsSeen = fullWidth && pixelWidth && !fullWidth->isChecked() &&
+          tabs ? qobject_cast<QScrollArea *>(tabs->currentWidget()) : nullptr;
+      auto *font = dialog ? dialog->findChild<QFontComboBox *>() : nullptr;
+      controlsSeen = fullWidth && fullWidth->isVisible() && pixelWidth &&
+                     !fullWidth->isChecked() &&
                      pixelWidth->isEnabled() && pixelWidth->value() == 520;
       numericFieldsReadable =
           fontSize && pixelWidth && lineSpacing &&
           fontSize->minimumWidth() >= 112 && pixelWidth->minimumWidth() >= 112 &&
           lineSpacing->minimumWidth() >= 112;
-      if (pixelWidth && fileOrder && settingsScroll) {
+      if (pixelWidth && font && settingsScroll) {
+        // Force overflow even when the editor controls fit on one page.
+        settingsScroll->setFixedHeight(120);
+        QApplication::processEvents();
         QScrollBar *bar = settingsScroll->verticalScrollBar();
+        bar->setValue(0);
         const int valueBefore = pixelWidth->value();
-        const int optionBefore = fileOrder->currentIndex();
+        const int optionBefore = font->currentIndex();
         const int scrollBefore = bar->value();
-        sendWheel(pixelWidth, -120);
+        sendWheel(font, -120);
         QApplication::processEvents();
         const int scrollAfterValue = bar->value();
-        sendWheel(fileOrder, -120);
+        sendWheel(pixelWidth, -120);
         QApplication::processEvents();
         settingsWheelScrollSeen =
             pixelWidth->value() == valueBefore &&
-            fileOrder->currentIndex() == optionBefore &&
+            font->currentIndex() == optionBefore &&
             scrollAfterValue > scrollBefore && bar->value() > scrollAfterValue;
       }
       if (fullWidth && pixelWidth) {
@@ -2761,6 +2865,16 @@ void testStandaloneFileSession() {
             action("readModeAction")->isEnabled() &&
             action("findAction")->isEnabled(),
         QStringLiteral("single-document editing actions stay available"));
+  auto *gear = window.findChild<QMenu *>("gearMenu");
+  auto *find = window.findChild<QMenu *>("findMenu");
+  check(gear && find && !find->menuAction()->isVisible() &&
+            gear->actions().contains(action("findAction")) &&
+            !action("newNoteAction")->isVisible() &&
+            !action("searchVaultAction")->isVisible() &&
+            !action("graphViewAction")->isVisible() &&
+            action("findAction")->isVisible() &&
+            action("readModeAction")->isVisible(),
+        QStringLiteral("standalone files hide vault tools but keep note commands"));
   check(!action("newNoteAction")->isEnabled() &&
             !action("searchVaultAction")->isEnabled() &&
             !action("graphViewAction")->isEnabled() &&

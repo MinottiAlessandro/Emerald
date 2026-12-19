@@ -525,6 +525,30 @@ QTextBrowser#whatsNewContent {
     selection-background-color: #1f4a33;
     selection-color: #d7eee2;
 }
+QTabWidget#settingsTabs::pane {
+    border: none;
+    padding-top: 10px;
+}
+QTabBar#settingsTabBar::tab {
+    background: transparent;
+    color: #a8c3b5;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 8px 6px;
+    font-size: 13px;
+    font-weight: 600;
+}
+QTabBar#settingsTabBar::tab:hover {
+    background: #1b211d;
+    color: #d7eee2;
+}
+QTabBar#settingsTabBar::tab:selected {
+    background: #1d3d2d;
+    color: #e1f4ea;
+}
+QTabBar#settingsTabBar::tab:selected:focus {
+    border-color: #39bd79;
+}
 QFrame#settingsSection {
     background: #121512;
     border: 1px solid #263c31;
@@ -577,6 +601,11 @@ QDialog QToolButton#spellLanguage:focus {
 QDialog QComboBox::drop-down {
     border: none;
     width: 24px;
+}
+QDialog#settingsDialog QComboBox::down-arrow {
+    image: url(:/chevron-down.svg);
+    width: 12px;
+    height: 8px;
 }
 QDialog QToolButton#spellLanguage::menu-indicator {
     subcontrol-position: right center;

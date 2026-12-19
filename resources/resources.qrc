@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/">
     <file>emerald.qss</file>
+    <file>chevron-down.svg</file>
     <file alias="EmeraldClean.png">../icons/EmeraldClean.png</file>
   </qresource>
 </RCC>

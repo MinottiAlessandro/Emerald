@@ -71,6 +71,8 @@
 #include <QScrollBar>
 #include <QSizePolicy>
 #include <QResizeEvent>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -413,8 +415,9 @@ QString manualText() {
         "code stay literal.\n"
         "\n"
         "## Images\n"
-        "Press **Ctrl+Shift+I**, choose **Insert Image…** from the gear or "
-        "editor context menu, paste an image, or drop image files into a note. "
+        "Press **Ctrl+Shift+I** or choose **Gear → Note → Insert Image…**. "
+        "You can also right-click in the editor, paste an image, or drop image "
+        "files into a note. "
         "Files from outside the vault are copied into `_attachments`; files "
         "already inside it are linked in place. A standalone "
         "`![Alt](path)` line shows a responsive preview in both modes, reveals "
@@ -439,11 +442,10 @@ QString manualText() {
         "at the bottom when needed. Tables stay as plain Markdown in Edit Mode.\n"
         "\n"
         "## Templates\n"
-        "Pick a **Templates folder** inside your vault under **Settings**, then "
-        "press **Ctrl+T** (or **Insert Template…** in the gear menu) to choose a "
-        "template — every note under that folder, sub-folders included, is "
-        "offered in a quick picker like *Go to note*. The template's text is "
-        "dropped in at your cursor.\n"
+        "Choose **Settings → Vault → Templates folder** and pick a folder "
+        "in your vault. Press **Ctrl+T** or choose **Gear → Note → Insert "
+        "Template…**. Pick a note from that folder or any of its subfolders "
+        "to insert its text at the cursor.\n"
         "\n"
         "Templates can carry placeholders that fill themselves in on insert:\n"
         "\n"
@@ -494,14 +496,14 @@ QString manualText() {
         "open in the system browser. Hold **Alt** briefly to label "
         "the links currently on screen, then type a hint to open one without "
         "the mouse (X is reserved for the shortcuts panel). "
-        "**Ctrl+Shift+B** opens Broken Links, a filterable report of links "
-        "whose target is missing or empty.\n"
+        "Choose **Gear → Vault → Broken Links…** or press **Ctrl+Shift+B** "
+        "to find links whose target is missing or empty.\n"
         "\n"
         "## Graph View\n"
-        "Press **Ctrl+Shift+G** (or **Settings → Vault → Graph view → Open "
-        "global**) to replace this note with a map of every wiki-linked note in "
-        "the vault. **Open local** starts from the current note. Both open in "
-        "the same workspace, never another window. Drag empty space to pan, use "
+        "Press **Ctrl+Shift+G** or choose **Gear → Vault → Global Graph** "
+        "to see a map of the vault. **Gear → Note → Local Graph** starts "
+        "from the current note. Both open in the same workspace. "
+        "Drag empty space to pan, use "
         "the wheel to zoom, drag nodes, click one to inspect it, and "
         "double-click or press Enter to open it. **F** fits the graph, **0** "
         "resets its camera, and **/** or **Ctrl+F** focuses title search.\n"
@@ -513,9 +515,9 @@ QString manualText() {
         "camera, search, filters, and selection alongside normal notes.\n"
         "\n"
         "## Read Mode\n"
-        "Press **Ctrl+E** (or use **Settings → Vault → Read mode**) when you "
+        "Press **Ctrl+E** (or use **Gear → Read Mode**) when you "
         "only want to read. Emerald removes the caret, fully renders every "
-        "line, and prevents changes to the vault. Select text and press "
+        "line, and blocks ordinary edits. Select text and press "
         "**Ctrl+Shift+H** to add or remove a saved `==highlight==`: if any of "
         "the selection is not highlighted Emerald fills the gaps, otherwise it "
         "removes the selected highlight. The plain "
@@ -534,7 +536,7 @@ QString manualText() {
         "high-resolution trackpad movement stays native and direct.\n"
         "\n"
         "## Standalone files\n"
-        "Choose **Open File…**, double-click a `.md` / `.markdown` registered "
+        "Choose **Gear → Note → Open File…**, double-click a `.md` / `.markdown` registered "
         "with Emerald, or run `emerald path/to/file.md` to edit one document "
         "without opening its folder as a vault. The file gets a separate "
         "window; neighboring notes are never scanned, indexed, watched, or "
@@ -549,7 +551,7 @@ QString manualText() {
         "- **Sidebar** — notes live in a folder tree. Right-click to create or "
         "delete notes and folders, drag to move them, Shift/Ctrl-click to select "
         "several at once, and single-click a folder to fold it. Choose name or "
-        "modified-time ordering under **Settings → Vault → File order**. Collapse the whole "
+        "modified-time ordering under **Settings → General → File order**. Collapse the whole "
         "sidebar with **Ctrl+\\** (or click the divider) and again to bring it "
         "back.\n"
         "- **Narrow windows** — at compact widths, Notes and the editor become "
@@ -570,23 +572,26 @@ QString manualText() {
         "an open note has unsaved local changes, Emerald keeps them and warns "
         "instead of silently overwriting them.\n"
         "\n"
-        "## Settings\n"
-        "Open the gear in the bottom-left for **Settings**: the editor font, its "
-        "size and width, the line spacing between rows, local spell checking, "
-        "the folder new notes are "
-        "created in, a Home note to open at launch, a Templates folder, Read "
-        "Mode, Broken Links, and Graph View. Vault "
-        "choices are stored separately for each vault without adding metadata "
-        "files to it. The same menu has **New "
-        "Vault…** to start a fresh vault, **Open File…** for an isolated "
-        "Markdown document, **Delete Note** to remove the open one "
-        "(it asks first), and **Check for Updates…** to fetch and install the "
-        "latest release from the Stable or Development channel selected under "
-        "Settings → Updates. **What's New…** reopens the bundled notes for the "
-        "running version. **Switch Vault…** jumps between vaults in the same "
-        "folder, and **Insert Template…** drops in a template — both live in the "
-        "menu. Edits save themselves a moment after you stop typing — Ctrl+S "
-        "forces a save.\n"
+        "## Gear menu and settings\n"
+        "Open the gear to switch **Read Mode** on or off, open **Settings**, "
+        "or choose a group of commands.\n"
+        "\n"
+        "- **Note** — open a file, create, save, rename or delete a note, "
+        "insert a template or image, or explore the local graph. "
+        "Emerald saves as you type. Press **Ctrl+S** to save immediately.\n"
+        "- **Find** — jump to a note, find text in the current note or "
+        "search the whole vault.\n"
+        "- **Vault** — create, open or switch vaults, view the global graph "
+        "or review broken links.\n"
+        "- **Help** — open this manual, see **What's New…** or "
+        "**Check for Updates…**.\n"
+        "\n"
+        "Open **Settings** with **Ctrl+,**. **General** holds the theme, "
+        "file order and release channel. **Editor** controls font, width and "
+        "line spacing. **Spelling** manages dictionaries and spelling rules. "
+        "When a vault is open, the **Vault** tab lets you choose its home "
+        "note and the folders for new notes and templates. Emerald stores "
+        "these choices separately for each vault.\n"
         "\n"
         "### Spelling\n"
         "US English is included and works offline. Misspelled prose is "
@@ -1312,7 +1317,7 @@ bool runVaultNameDialog(QWidget *parent, QString *out) {
 }
 
 // Dropdowns and spin boxes normally consume wheel input whenever the pointer
-// happens to be above them. In the long Settings page that makes casual
+// happens to be above them. In Settings that makes casual
 // scrolling silently change preferences. Redirect those events to the page's
 // scroll viewport instead, preserving both ordinary wheels and trackpad deltas.
 class SettingsWheelRedirector final : public QObject {
@@ -1889,6 +1894,7 @@ void MainWindow::showWelcomePage() {
     m_splitter->widget(0)->hide();
     m_pageStack->addWidget(m_welcomePage);
     m_pageStack->setCurrentWidget(m_welcomePage);
+    updateGearMenu();
     updateReadModeUi();
     open->setFocus();
 }
@@ -2259,11 +2265,11 @@ void MainWindow::buildActions() {
              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B),
              &MainWindow::openBrokenLinks);
     m_brokenLinksAction->setObjectName(QStringLiteral("brokenLinksAction"));
-    m_graphAction = make(tr("Graph View"),
+    m_graphAction = make(tr("Global Graph"),
                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G),
                          &MainWindow::openGraphView);
     m_graphAction->setObjectName(QStringLiteral("graphViewAction"));
-    m_graphAction->setToolTip(tr("Graph View  (Ctrl+Shift+G)"));
+    m_graphAction->setToolTip(tr("Global Graph  (Ctrl+Shift+G)"));
     m_graphAction->setEnabled(false);
     m_localGraphAction =
         make(tr("Local Graph"), {}, &MainWindow::openLocalGraphView);
@@ -2283,27 +2289,43 @@ void MainWindow::buildActions() {
     connect(quit, &QAction::triggered, this, &QWidget::close);
     addAction(quit);
 
-    m_gearMenu->addAction(settings);
-    m_gearMenu->addAction(manual);
-    m_gearMenu->addAction(whatsNew);
-    m_gearMenu->addAction(update);
+    m_noteMenu = m_gearMenu->addMenu(tr("Note"));
+    m_noteMenu->setObjectName(QStringLiteral("noteMenu"));
+    m_noteMenu->addAction(m_newNoteAction);
+    m_noteMenu->addAction(openFile);
+    m_noteMenu->addAction(m_saveAction);
+    m_noteMenu->addAction(m_renameAction);
+    m_noteMenu->addSeparator();
+    m_noteMenu->addAction(m_insertTemplateAction);
+    m_noteMenu->addAction(m_insertImageAction);
+    m_noteMenu->addSeparator();
+    m_noteMenu->addAction(m_localGraphAction);
+    m_noteMenu->addSeparator();
+    m_noteMenu->addAction(m_deleteAction);
+
+    m_findMenu = m_gearMenu->addMenu(tr("Find"));
+    m_findMenu->setObjectName(QStringLiteral("findMenu"));
+    m_findMenu->addAction(m_quickOpenAction);
+    m_findMenu->addAction(m_findAction);
+    m_findMenu->addAction(m_searchAction);
+
+    auto *vaultMenu = m_gearMenu->addMenu(tr("Vault"));
+    vaultMenu->setObjectName(QStringLiteral("vaultMenu"));
+    vaultMenu->addAction(newVault);
+    vaultMenu->addAction(openVault);
+    vaultMenu->addAction(switchVault);
+    vaultMenu->addSeparator();
+    vaultMenu->addAction(m_graphAction);
+    vaultMenu->addAction(m_brokenLinksAction);
+
+    m_gearMenu->addSeparator();
     m_gearMenu->addAction(m_readModeAction);
-    m_gearMenu->addSeparator();
-    m_gearMenu->addAction(newVault);
-    m_gearMenu->addAction(openVault);
-    m_gearMenu->addAction(openFile);
-    m_gearMenu->addAction(switchVault);
-    m_gearMenu->addAction(m_newNoteAction);
-    m_gearMenu->addAction(m_quickOpenAction);
-    m_gearMenu->addAction(m_insertTemplateAction);
-    m_gearMenu->addAction(m_insertImageAction);
-    m_gearMenu->addAction(m_renameAction);
-    m_gearMenu->addAction(m_saveAction);
-    m_gearMenu->addAction(m_deleteAction);
-    m_gearMenu->addSeparator();
-    m_gearMenu->addAction(m_findAction);
-    m_gearMenu->addAction(m_searchAction);
-    m_gearMenu->addAction(m_brokenLinksAction);
+    m_gearMenu->addAction(settings);
+    auto *helpMenu = m_gearMenu->addMenu(tr("Help"));
+    helpMenu->setObjectName(QStringLiteral("helpMenu"));
+    helpMenu->addAction(manual);
+    helpMenu->addAction(whatsNew);
+    helpMenu->addAction(update);
     m_gearMenu->addSeparator();
     m_gearMenu->addAction(quit);
 
@@ -2471,6 +2493,25 @@ bool MainWindow::ensureVaultWritable() {
     return false;
 }
 
+void MainWindow::updateGearMenu() {
+    // Keep commands in place when toggling Read Mode. Only change the menu
+    // structure when switching between welcome, a single file and a vault.
+    m_noteMenu->menuAction()->setVisible(hasDocumentSession());
+    m_readModeAction->setVisible(hasDocumentSession());
+    m_findMenu->menuAction()->setVisible(m_vault != nullptr);
+    for (auto *action : {m_newNoteAction, m_insertTemplateAction,
+                         m_insertImageAction, m_localGraphAction, m_deleteAction,
+                         m_quickOpenAction, m_searchAction, m_graphAction,
+                         m_brokenLinksAction})
+        action->setVisible(m_vault != nullptr);
+
+    // A standalone file has only one search command. Show it directly.
+    if (m_standaloneMode)
+        m_gearMenu->insertAction(m_findMenu->menuAction(), m_findAction);
+    else
+        m_gearMenu->removeAction(m_findAction);
+}
+
 void MainWindow::updateReadModeUi() {
     const bool hasVault = m_vault != nullptr;
     const bool hasDocument = hasDocumentSession();
@@ -2512,7 +2553,7 @@ void MainWindow::updateReadModeUi() {
     if (m_insertImageAction)
         m_insertImageAction->setEnabled(writableVault);
     if (m_deleteAction)
-        m_deleteAction->setEnabled(writableVault);
+        m_deleteAction->setEnabled(writableVault && !m_currentPath.isEmpty());
     if (m_quickOpenAction)
         m_quickOpenAction->setEnabled(hasVault);
     if (m_searchAction)
@@ -2675,10 +2716,10 @@ void MainWindow::openSettings() {
     dlg.setWindowModality(Qt::NonModal);
     dlg.setFocusPolicy(Qt::StrongFocus);
     const bool compactSettings = m_mobileLayout || width() <= kMobileBreakpoint;
-    dlg.setMinimumSize(compactSettings ? QSize(320, 420) : QSize(620, 560));
+    dlg.setMinimumSize(compactSettings ? QSize(320, 360) : QSize(520, 360));
     dlg.resize(compactSettings
-                   ? QSize(qMax(320, width() - 24), qMax(420, height() - 48))
-                   : QSize(680, qMax(560, qMin(700, height() - 40))));
+                   ? QSize(qMax(320, width() - 24), qBound(360, height() - 48, 560))
+                   : QSize(600, qBound(360, height() - 40, 440)));
     dlg.setSizeGripEnabled(!compactSettings);
 
     auto *root = new QVBoxLayout(&dlg);
@@ -2688,50 +2729,27 @@ void MainWindow::openSettings() {
                              compactSettings ? 12 : 16);
     root->setSpacing(compactSettings ? 10 : 12);
 
-    auto *scroll = new QScrollArea(&dlg);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto *content = new QWidget(scroll);
-    auto *contentLayout = new QVBoxLayout(content);
-    contentLayout->setContentsMargins(0, 0, 0, 0);
-    contentLayout->setSpacing(compactSettings ? 10 : 12);
-
-    auto *heading = new QLabel(tr("Settings"), content);
+    auto *heading = new QLabel(tr("Settings"), &dlg);
     heading->setObjectName(QStringLiteral("settingsTitle"));
-    auto *subtitle = new QLabel(
-        tr("Tune appearance, editor, spelling, updates, and vault defaults."),
-        content);
-    subtitle->setObjectName(QStringLiteral("settingsSubtitle"));
-    subtitle->setWordWrap(true);
-    contentLayout->addWidget(heading);
-    contentLayout->addWidget(subtitle);
+    root->addWidget(heading);
 
-    auto *sections = new QVBoxLayout();
-    sections->setContentsMargins(0, 0, 0, 0);
-    sections->setSpacing(compactSettings ? 10 : 12);
-    contentLayout->addLayout(sections);
-    scroll->setWidget(content);
-    root->addWidget(scroll, 1);
+    auto *tabs = new QTabWidget(&dlg);
+    tabs->setObjectName(QStringLiteral("settingsTabs"));
+    tabs->setDocumentMode(true);
+    tabs->tabBar()->setObjectName(QStringLiteral("settingsTabBar"));
+    tabs->tabBar()->setExpanding(true);
+    tabs->tabBar()->setDrawBase(false);
+    root->addWidget(tabs, 1);
 
-    auto addSection = [content, compactSettings, sections](
-                          const QString &title, const QString &description) {
-        auto *section = new QFrame(content);
+    auto addPage = [tabs, compactSettings](const QString &title) {
+        auto *scroll = new QScrollArea(tabs);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto *section = new QFrame(scroll);
         section->setObjectName(QStringLiteral("settingsSection"));
         auto *layout = new QVBoxLayout(section);
-        layout->setContentsMargins(compactSettings ? 12 : 15,
-                                   compactSettings ? 12 : 13,
-                                   compactSettings ? 12 : 15,
-                                   compactSettings ? 12 : 14);
-        layout->setSpacing(compactSettings ? 8 : 10);
-
-        auto *titleLabel = new QLabel(title, section);
-        titleLabel->setObjectName(QStringLiteral("settingsSectionTitle"));
-        auto *descriptionLabel = new QLabel(description, section);
-        descriptionLabel->setObjectName(
-            QStringLiteral("settingsSectionDescription"));
-        descriptionLabel->setWordWrap(true);
-        layout->addWidget(titleLabel);
-        layout->addWidget(descriptionLabel);
+        const int inset = compactSettings ? 12 : 18;
+        layout->setContentsMargins(inset, inset, inset, inset);
 
         auto *form = new QFormLayout();
         form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
@@ -2739,19 +2757,27 @@ void MainWindow::openSettings() {
                                                : QFormLayout::DontWrapRows);
         form->setFormAlignment(Qt::AlignTop);
         form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        form->setHorizontalSpacing(compactSettings ? 8 : 22);
-        form->setVerticalSpacing(compactSettings ? 10 : 12);
+        form->setHorizontalSpacing(compactSettings ? 8 : 18);
+        form->setVerticalSpacing(compactSettings ? 8 : 12);
         layout->addLayout(form);
-
-        sections->addWidget(section);
+        layout->addStretch();
+        scroll->setWidget(section);
+        tabs->addTab(scroll, title);
         return form;
     };
     auto addSettingRow = [&dlg, compactSettings](QFormLayout *form,
                                                  const QString &labelText,
                                                  QWidget *field) {
+        if (compactSettings && qobject_cast<QCheckBox *>(field)) {
+            form->addRow(field);
+            return;
+        }
         auto *label = new QLabel(labelText, &dlg);
         label->setObjectName(QStringLiteral("settingsFieldLabel"));
-        label->setMinimumWidth(compactSettings ? 0 : 130);
+        label->setMinimumWidth(compactSettings ? 0 : 110);
+        if (!compactSettings && !qobject_cast<QCheckBox *>(field))
+            label->setMinimumHeight(36);
+        label->setBuddy(field);
         label->setSizePolicy(compactSettings ? QSizePolicy::Preferred
                                              : QSizePolicy::Fixed,
                              QSizePolicy::Preferred);
@@ -2771,7 +2797,7 @@ void MainWindow::openSettings() {
     themeActionsLayout->setContentsMargins(0, 0, 0, 0);
     themeActionsLayout->setSpacing(8);
     auto *createThemeButton =
-        new QPushButton(tr("Create your theme…"), themeActions);
+        new QPushButton(tr("Create theme…"), themeActions);
     createThemeButton->setObjectName(QStringLiteral("createCustomTheme"));
     auto *deleteThemeButton = new QPushButton(tr("Delete"), themeActions);
     deleteThemeButton->setObjectName(QStringLiteral("deleteCustomTheme"));
@@ -2782,8 +2808,12 @@ void MainWindow::openSettings() {
     themeLayout->addWidget(themeBox);
     themeLayout->addWidget(themeActions);
 
-    auto populateThemes = [themeBox, deleteThemeButton](
-                              const QString &selectedKey) {
+    auto updateThemeDeletion = [themeBox, deleteThemeButton] {
+        const bool custom = AppTheme::isCustom(themeBox->currentData().toString());
+        deleteThemeButton->setEnabled(custom);
+        deleteThemeButton->setVisible(custom);
+    };
+    auto populateThemes = [themeBox, updateThemeDeletion](const QString &selectedKey) {
         const QSignalBlocker blocker(themeBox);
         themeBox->clear();
         themeBox->addItem(QCoreApplication::translate("MainWindow",
@@ -2798,12 +2828,9 @@ void MainWindow::openSettings() {
         if (index < 0)
             index = 0;
         themeBox->setCurrentIndex(index);
-        deleteThemeButton->setEnabled(AppTheme::isCustom(
-            themeBox->currentData().toString()));
+        updateThemeDeletion();
     };
     populateThemes(AppTheme::currentKey());
-    deleteThemeButton->setEnabled(
-        AppTheme::isCustom(themeBox->currentData().toString()));
 
     auto *fontBox = new QFontComboBox(&dlg);
     fontBox->view()->setObjectName(QStringLiteral("fontFamilyPopup"));
@@ -2825,7 +2852,7 @@ void MainWindow::openSettings() {
     widthBox->setValue(m_editorColumnWidth);
     setReadableSettingsNumberWidth(
         widthBox, QStringLiteral("1600") + widthBox->suffix());
-    auto *fullWidthBox = new QCheckBox(tr("Use all available space"), &dlg);
+    auto *fullWidthBox = new QCheckBox(tr("Use the full editor width"), &dlg);
     fullWidthBox->setObjectName(QStringLiteral("editorFullWidth"));
     fullWidthBox->setChecked(m_editorFullWidth);
     widthBox->setEnabled(!m_editorFullWidth);
@@ -2853,6 +2880,7 @@ void MainWindow::openSettings() {
     auto *spellLanguageBox =
         new SpellingLanguageSelector(spellLanguageWidget);
     spellLanguageBox->setObjectName(QStringLiteral("spellLanguage"));
+    spellLanguageBox->setMinimumWidth(80);
     auto *manageSpellLanguages =
         new QPushButton(tr("Manage…"), spellLanguageWidget);
     manageSpellLanguages->setObjectName(QStringLiteral("manageSpellLanguages"));
@@ -2935,25 +2963,12 @@ void MainWindow::openSettings() {
                              QStringLiteral("modifiedOldest"));
     fileTreeSortBox->setCurrentIndex(
         fileTreeSortBox->findData(currentNoteTreeSortKey()));
-    auto *readModeBox = new QCheckBox(tr("Prevent changes to this vault"), &dlg);
-    readModeBox->setChecked(m_readMode);
-    readModeBox->setToolTip(tr("Shortcut: Ctrl+E"));
-    auto *brokenLinksButton = new QPushButton(tr("Review…"), &dlg);
-    brokenLinksButton->setToolTip(tr("Shortcut: Ctrl+Shift+B"));
-    auto *graphButtons = new QWidget(&dlg);
-    auto *graphButtonsLayout = new QHBoxLayout(graphButtons);
-    graphButtonsLayout->setContentsMargins(0, 0, 0, 0);
-    graphButtonsLayout->setSpacing(8);
-    auto *openGraphButton = new QPushButton(tr("Open global"), graphButtons);
-    openGraphButton->setObjectName(QStringLiteral("settingsOpenGraph"));
-    openGraphButton->setToolTip(tr("Shortcut: Ctrl+Shift+G"));
-    auto *openLocalGraphButton =
-        new QPushButton(tr("Open local"), graphButtons);
-    openLocalGraphButton->setObjectName(
-        QStringLiteral("settingsOpenLocalGraph"));
-    graphButtonsLayout->addWidget(openGraphButton);
-    graphButtonsLayout->addWidget(openLocalGraphButton);
-    graphButtonsLayout->addStretch();
+    // Let long note titles and font names elide within a narrow page.
+    for (auto *box : dlg.findChildren<QComboBox *>()) {
+        box->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        box->setMinimumWidth(80);
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    }
     folderBox->addItem(tr("(Vault root)"), QString());
     homeBox->addItem(tr("(None)"), QString());
     templatesBox->addItem(tr("(None)"), QString());
@@ -2977,52 +2992,50 @@ void MainWindow::openSettings() {
             m_vault->root(), QStringLiteral("templatesFolder")));
         if (ti >= 0)
             templatesBox->setCurrentIndex(ti);
-    } else {
-        folderBox->setEnabled(false);
-        homeBox->setEnabled(false);
-        templatesBox->setEnabled(false);
-        readModeBox->setEnabled(false);
-        brokenLinksButton->setEnabled(false);
     }
-    openGraphButton->setEnabled(m_vault != nullptr);
-    openLocalGraphButton->setEnabled(m_vault && !m_currentPath.isEmpty());
 
-    auto *appearanceForm = addSection(
-        tr("Appearance"), tr("Choose the palette used throughout Emerald."));
-    addSettingRow(appearanceForm, tr("Theme"), themeWidget);
+    auto *generalForm = addPage(tr("General"));
+    addSettingRow(generalForm, tr("Theme"), themeWidget);
+    addSettingRow(generalForm, tr("File order"), fileTreeSortBox);
+    auto *updates = new QWidget(&dlg);
+    auto *updatesLayout = new QVBoxLayout(updates);
+    updatesLayout->setContentsMargins(0, 0, 0, 0);
+    updatesLayout->addWidget(releaseChannelBox);
+    auto *channelHint = new QLabel(
+        tr("Development includes early test builds."), updates);
+    channelHint->setObjectName(QStringLiteral("settingsSectionDescription"));
+    channelHint->setWordWrap(true);
+    updatesLayout->addWidget(channelHint);
+    addSettingRow(generalForm, tr("Release channel"), updates);
 
-    auto *editorForm =
-        addSection(tr("Editor"), tr("Reading comfort and writing column size."));
+    auto *editorForm = addPage(tr("Editor"));
     addSettingRow(editorForm, tr("Font"), fontBox);
     addSettingRow(editorForm, tr("Font size"), sizeBox);
     addSettingRow(editorForm, tr("Full width"), fullWidthBox);
     addSettingRow(editorForm, tr("Column width"), widthBox);
     addSettingRow(editorForm, tr("Line spacing"), spacingBox);
 
-    auto *spellingForm = addSection(
-        tr("Spelling"),
-        tr("Fast local checking with English included and optional languages."));
+    auto *spellingForm = addPage(tr("Spelling"));
     addSettingRow(spellingForm, tr("Spell check"), spellEnabledBox);
     addSettingRow(spellingForm, tr("Languages"), spellLanguageWidget);
     addSettingRow(spellingForm, tr("Numbers"), ignoreNumbersBox);
     addSettingRow(spellingForm, tr("Capitals"), ignoreCapsBox);
 
-    auto *updatesForm = addSection(
-        tr("Updates"),
-        tr("Stable is recommended. Development receives early builds for "
-           "testing new functionality."));
-    addSettingRow(updatesForm, tr("Release channel"), releaseChannelBox);
-
-    auto *vaultForm = addSection(
-        tr("Vault"), tr("Defaults and maintenance tools for this vault."));
-    addSettingRow(vaultForm, tr("File order"), fileTreeSortBox);
+    auto *vaultForm = addPage(tr("Vault"));
+    if (m_vault) {
+        const QString path = QDir::toNativeSeparators(m_vault->root());
+        const QString name = QFileInfo(m_vault->root()).fileName();
+        auto *location = new ElidedLabel(name.isEmpty() ? path : name, &dlg);
+        location->setTextFormat(Qt::PlainText);
+        location->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        location->setToolTip(path);
+        location->setObjectName(QStringLiteral("settingsSectionTitle"));
+        vaultForm->addRow(location);
+    }
     addSettingRow(vaultForm, tr("New notes in"), folderBox);
     addSettingRow(vaultForm, tr("Home note"), homeBox);
     addSettingRow(vaultForm, tr("Templates folder"), templatesBox);
-    addSettingRow(vaultForm, tr("Read mode"), readModeBox);
-    addSettingRow(vaultForm, tr("Broken links"), brokenLinksButton);
-    addSettingRow(vaultForm, tr("Graph view"), graphButtons);
-
+    tabs->setTabVisible(tabs->count() - 1, m_vault != nullptr);
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
@@ -3096,10 +3109,7 @@ void MainWindow::openSettings() {
     connect(themeBox, qOverload<int>(&QComboBox::currentIndexChanged), &dlg,
             previewTheme);
     connect(themeBox, qOverload<int>(&QComboBox::currentIndexChanged), &dlg,
-            [themeBox, deleteThemeButton] {
-                deleteThemeButton->setEnabled(
-                    AppTheme::isCustom(themeBox->currentData().toString()));
-            });
+            updateThemeDeletion);
 
     const QFont originalFont = m_editor->font();
     const QString originalTheme = AppTheme::currentKey();
@@ -3148,31 +3158,17 @@ void MainWindow::openSettings() {
                 AppTheme::apply(*qApp, AppTheme::Id::Dark);
                 restoreEditorPreview();
             });
-    bool openBrokenLinksAfterSettings = false;
-    enum class GraphToOpen { None, Global, Local };
-    GraphToOpen graphToOpen = GraphToOpen::None;
-    connect(brokenLinksButton, &QPushButton::clicked, &dlg, [&] {
-        openBrokenLinksAfterSettings = true;
-        dlg.reject();
-    });
-    connect(openGraphButton, &QPushButton::clicked, &dlg, [&] {
-        graphToOpen = GraphToOpen::Global;
-        dlg.reject();
-    });
-    connect(openLocalGraphButton, &QPushButton::clicked, &dlg, [&] {
-        graphToOpen = GraphToOpen::Local;
-        dlg.reject();
-    });
 
-    auto *wheelRedirector = new SettingsWheelRedirector(scroll, &dlg);
-    for (QWidget *field : dlg.findChildren<QWidget *>())
-        if (qobject_cast<QComboBox *>(field) ||
-            qobject_cast<QAbstractSpinBox *>(field))
-            field->installEventFilter(wheelRedirector);
+    for (int i = 0; i < tabs->count(); ++i) {
+        auto *scroll = qobject_cast<QScrollArea *>(tabs->widget(i));
+        auto *redirector = new SettingsWheelRedirector(scroll, scroll);
+        for (auto *field : scroll->findChildren<QWidget *>())
+            if (qobject_cast<QComboBox *>(field) ||
+                qobject_cast<QAbstractSpinBox *>(field))
+                field->installEventFilter(redirector);
+    }
 
-    dlg.setFocus(Qt::OtherFocusReason);
-    QTimer::singleShot(0, &dlg,
-                       [&dlg] { dlg.setFocus(Qt::OtherFocusReason); });
+    tabs->setFocus(Qt::OtherFocusReason);
     if (DialogUtils::run(dlg) == QDialog::Accepted) {
         QFont f = fontBox->currentFont();
         f.setPointSize(sizeBox->value());
@@ -3244,7 +3240,6 @@ void MainWindow::openSettings() {
                                     homeBox->currentData().toString());
             VaultSettings::setValue(root, QStringLiteral("templatesFolder"),
                                     templatesBox->currentData().toString());
-            setReadMode(readModeBox->isChecked());
             if (fileTreeSortChanged)
                 refreshTree();
         }
@@ -3262,12 +3257,6 @@ void MainWindow::openSettings() {
         applyEditorColumnWidth();
         m_editor->setLineSpacing(originalSpacing);
     }
-    if (openBrokenLinksAfterSettings)
-        QTimer::singleShot(0, this, &MainWindow::openBrokenLinks);
-    if (graphToOpen == GraphToOpen::Global)
-        QTimer::singleShot(0, this, &MainWindow::openGraphView);
-    else if (graphToOpen == GraphToOpen::Local)
-        QTimer::singleShot(0, this, &MainWindow::openLocalGraphView);
 }
 
 void MainWindow::changeFontSize(int delta) {
@@ -3642,6 +3631,7 @@ bool MainWindow::openStandaloneFile(const QString &path) {
     }
 
     m_standaloneMode = true;
+    updateGearMenu();
     m_standaloneDocument = std::move(document);
     m_fileReadOnly = !QFileInfo(m_standaloneDocument.path).isWritable();
     m_currentPath = m_standaloneDocument.path;
@@ -3770,6 +3760,7 @@ void MainWindow::openVault(const QString &path) {
     delete m_vault;
     m_vault = new Vault(path);
     m_standaloneMode = false;
+    updateGearMenu();
     m_standaloneDocument = {};
     m_fileReadOnly = false;
     loadVaultSpellLanguages();
@@ -4686,6 +4677,7 @@ bool MainWindow::trySaveCurrent(QString &error, bool keepLocal) {
             QDir(m_vault->root()).relativeFilePath(note.path));
         pushHistory({PageLocation::Kind::Note, note.path});
         updateNavActions();
+        updateReadModeUi();
         notify(tr("Created “%1”").arg(title), 2000);
         return true;
     }
@@ -6030,6 +6022,7 @@ void MainWindow::reconcileAfterDeletion(bool currentGone) {
                 fallback = it->path;
                 break;
             }
+    updateReadModeUi();
     if (!fallback.isEmpty())
         openNoteByPath(fallback);
     else {
@@ -6146,6 +6139,7 @@ void MainWindow::newNoteIn(const QString &dir) {
         m_noteTree->selectionModel()->clearSelection();
     setWindowTitle(QStringLiteral("Emerald — New Note"));
     updateNavActions();
+    updateReadModeUi();
     if (m_mobileLayout)
         showMobileEditor();
 }

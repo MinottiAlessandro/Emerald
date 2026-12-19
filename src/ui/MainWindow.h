@@ -63,6 +63,7 @@ protected:
 
 private:
     void buildActions();
+    void updateGearMenu();
     void buildUi();
     void showWelcomePage();
     void openSettings();
@@ -291,6 +292,8 @@ private:
     QTimer *m_reloadTimer = nullptr; // coalesces open-note file-change bursts
     QThread *m_indexThread = nullptr; // builds the startup search index off the UI thread
     QMenu *m_gearMenu = nullptr;
+    QMenu *m_noteMenu = nullptr;
+    QMenu *m_findMenu = nullptr;
     QAction *m_backAction = nullptr;
     QAction *m_forwardAction = nullptr;
     QAction *m_readModeAction = nullptr;
