@@ -188,6 +188,190 @@ bool waitUntil(Predicate predicate, int timeoutMs = 3000) {
   return predicate();
 }
 
+void testWelcomePage() {
+  QTemporaryDir root;
+  if (!root.isValid()) {
+    check(false, QStringLiteral("temporary welcome folder exists"));
+    return;
+  }
+  QSettings settings;
+  settings.clear();
+  const QString path = root.filePath("Home.md");
+  check(writeFile(path, "Original"), QStringLiteral("create welcome fixture"));
+
+  // Exercise the same non-native pickers as the buttons, including Cancel.
+  auto pick = [](MainWindow &window, const QString &name, const QString &path,
+                 const QString &newFolder = QString()) {
+    auto *button = window.findChild<QPushButton *>(name);
+    if (!button || !button->isVisible()) {
+      check(false, QStringLiteral("missing welcome choice %1").arg(name));
+      return;
+    }
+    QTimer::singleShot(0, &window, [&window, path, newFolder] {
+      auto *picker = qobject_cast<QFileDialog *>(activeTestDialog());
+      if (!picker) {
+        check(false, QStringLiteral("welcome choice opens a file picker"));
+        return;
+      }
+      if (path.isEmpty()) {
+        picker->reject();
+        return;
+      }
+      if (picker->fileMode() == QFileDialog::Directory) {
+        picker->setDirectory(path);
+      } else {
+        picker->setDirectory(QFileInfo(path).absolutePath());
+        auto *input = picker->findChild<QLineEdit *>("fileNameEdit");
+        if (!input) {
+          check(false, QStringLiteral("file picker has a filename input"));
+          picker->reject();
+          return;
+        }
+        input->setText(QFileInfo(path).fileName());
+      }
+      static_cast<QDialog *>(picker)->accept();
+      if (picker->isVisible())
+        picker->reject();
+      if (!newFolder.isEmpty()) {
+        QTimer::singleShot(0, &window, [&window, newFolder] {
+          auto *dialog = window.findChild<QDialog *>("newVaultDialog");
+          auto *input =
+              dialog ? dialog->findChild<QLineEdit *>("dialogInput") : nullptr;
+          check(input, QStringLiteral("new folder asks for its name"));
+          if (input) {
+            input->setText(newFolder);
+            dialog->accept();
+          } else if (dialog) {
+            dialog->reject();
+          }
+        });
+      }
+    });
+    button->click();
+  };
+
+  {
+    MainWindow window;
+    window.resize(1000, 680);
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.findChild<QWidget *>("welcomePage");
+    auto *editor = window.findChild<MarkdownEditor *>("editor");
+    auto *title = window.findChild<QLineEdit *>("noteTitle");
+    auto *save = window.findChild<QAction *>("saveAction");
+    auto *create = window.findChild<QAction *>("newNoteAction");
+    if (!page || !editor || !title || !save || !create) {
+      check(false, QStringLiteral("fresh launch has welcome and document controls"));
+      return;
+    }
+    check(page->isVisible() && !editor->isVisible() && editor->isReadOnly() &&
+              !title->isVisible() && title->isReadOnly() &&
+              !save->isEnabled() && !create->isEnabled(),
+          QStringLiteral("a fresh launch cannot accept or save an orphan note"));
+    pick(window, "welcomeOpenFolder", QString());
+    window.resize(340, 540);
+    QApplication::processEvents();
+    check(page->isVisible() && !editor->isVisible() && !settings.contains("lastVault"),
+          QStringLiteral("cancel and narrow layout keep the welcome choices"));
+    pick(window, "welcomeCreateFolder", root.path(), "First vault");
+    const QString folder = root.filePath("First vault");
+    check(QFileInfo(folder).isDir() && editor->isVisible() && !editor->isReadOnly() &&
+              title->isVisible() && !title->isReadOnly() && save->isEnabled(),
+          QStringLiteral("an empty vault starts a writable note even on a narrow window"));
+    title->setText("First note");
+    editor->insertPlainText("Remember this");
+    save->trigger();
+    check(readBytes(QDir(folder).filePath("First note.md")) == "Remember this",
+          QStringLiteral("the first note is saved in the selected folder"));
+    window.close();
+  }
+  {
+    MainWindow restored;
+    restored.show();
+    auto *editor = restored.findChild<MarkdownEditor *>("editor");
+    check(!restored.findChild<QWidget *>("welcomePage") && editor &&
+              editor->toPlainText() == "Remember this",
+          QStringLiteral("a valid last vault restores the note directly"));
+    restored.close();
+  }
+  settings.setValue("lastClosedVault", root.filePath("Missing"));
+  {
+    MainWindow window;
+    window.resize(960, 600);
+    window.show();
+    QApplication::processEvents();
+    auto *toast = window.findChild<QLabel *>("toast");
+    check(toast && toast->isVisible() && toast->text().contains("Missing"),
+          QStringLiteral("the missing vault is identified on the welcome page"));
+    VaultSettings::setValue(root.path(), "lastNote", "Home.md");
+    pick(window, "welcomeOpenFolder", root.path());
+    auto *editor = window.findChild<MarkdownEditor *>("editor");
+    check(editor && editor->isVisible() && editor->toPlainText() == "Original" &&
+              !window.isStandaloneFile(),
+          QStringLiteral("a missing last vault allows opening another folder"));
+    window.close();
+  }
+  {
+    MainWindow window(root.filePath("Missing.md"));
+    window.resize(350, 560);
+    window.show();
+    QApplication::processEvents();
+    auto *toast = window.findChild<QLabel *>("toast");
+    check(toast && toast->isVisible(), QStringLiteral("failed file open gives feedback"));
+    pick(window, "welcomeOpenFile", path);
+    auto *editor = window.findChild<MarkdownEditor *>("editor");
+    check(window.isStandaloneFile() && editor && editor->isVisible() &&
+              !editor->isReadOnly() && editor->toPlainText() == "Original",
+          QStringLiteral("a file opens in the welcome window without a second window"));
+    window.resize(1000, 640);
+    QApplication::processEvents();
+    auto *splitter = window.findChild<QSplitter *>("mainSplitter");
+    check(splitter && splitter->sizes().value(0) > 0,
+          QStringLiteral("opening from narrow welcome preserves the desktop sidebar"));
+    window.close();
+    check(settings.value("lastClosedVault").toString() == root.path(),
+          QStringLiteral("a standalone file preserves the previous vault"));
+  }
+  settings.clear();
+}
+
+void testNoDestinationRecovery() {
+  QTemporaryDir root;
+  QSettings settings;
+  settings.clear();
+  MainWindow window;
+  window.show();
+  auto *editor = window.findChild<MarkdownEditor *>("editor");
+  auto *title = window.findChild<QLineEdit *>("noteTitle");
+  auto *bar = window.findChild<QWidget *>("saveErrorBar");
+  auto *popup = window.findChild<SearchPopup *>();
+  auto *copy = window.findChild<QToolButton *>("saveCopy");
+  if (!root.isValid() || !editor || !title || !bar || !popup || !copy) {
+    check(false, QStringLiteral("recovery fixture is available"));
+    return;
+  }
+  // Simulate content arriving through a future input path despite the UI guard.
+  title->setText("First draft");
+  check(!window.close() && bar->isVisible(),
+        QStringLiteral("an orphan title alone blocks closing"));
+  title->clear();
+  editor->setPlainText("Do not lose this");
+  popup->openVaultRequested(root.path());
+  check(!settings.contains("lastVault") && !window.close() && bar->isVisible() &&
+            editor->toPlainText() == "Do not lose this",
+        QStringLiteral("neither switching nor closing silently discards a draft"));
+  const QString saved = root.filePath("Recovered.md");
+  QTimer::singleShot(0, &window, [saved] {
+    if (auto *picker = qobject_cast<QFileDialog *>(activeTestDialog())) {
+      picker->selectFile(saved);
+      static_cast<QDialog *>(picker)->accept();
+    }
+  });
+  copy->click();
+  check(readBytes(saved) == "Do not lose this" && bar->isVisible(),
+        QStringLiteral("a draft with no destination can be recovered as a copy"));
+}
+
 void testSaveConflict(bool standalone) {
   QTemporaryDir root;
   if (!root.isValid()) {
@@ -1816,8 +2000,11 @@ void testReadModeNavigationState() {
 }
 
 void testFullWidthEditorPreference() {
+  QTemporaryDir vault;
+  check(vault.isValid(), QStringLiteral("full-width editor vault exists"));
   QSettings settings;
   settings.clear();
+  settings.setValue(QStringLiteral("lastVault"), vault.path());
   settings.setValue(QStringLiteral("editorWidth"), 520);
   settings.setValue(QStringLiteral("editorFullWidth"), false);
   settings.sync();
@@ -2830,6 +3017,8 @@ int main(int argc, char **argv) {
   if (app.arguments().contains("--benchmark-window"))
     return benchmarkWindow(app.arguments().value(2, "2500").toInt());
 
+  testWelcomePage();
+  testNoDestinationRecovery();
   testSaveConflict(false);
   testSaveConflict(true);
   testStartupIndexChanges();

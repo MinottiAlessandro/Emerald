@@ -7,6 +7,12 @@ QWidget {
     color: #a9c8b8;
 }
 
+QLabel#welcomeTitle {
+    color: #d7eee2;
+    font-size: 24px;
+    font-weight: 700;
+}
+
 QTextEdit#editor,
 QPlainTextEdit#editor {
     background: #17181b;
@@ -600,7 +606,8 @@ QDialog QCheckBox::indicator:checked {
     background: #39bd79;
     border-color: #39bd79;
 }
-QDialog QPushButton {
+QDialog QPushButton,
+QWidget#welcomePage QPushButton {
     background: #1b211d;
     color: #aac5b7;
     border: 1px solid #315140;
@@ -611,12 +618,14 @@ QDialog QPushButton {
 QDialog QPushButton:focus {
     border-color: #39bd79;
 }
-QDialog QPushButton:hover {
+QDialog QPushButton:hover,
+QWidget#welcomePage QPushButton:hover {
     background: #202c25;
     border-color: #47715a;
     color: #e1f4ea;
 }
-QDialog QPushButton:pressed {
+QDialog QPushButton:pressed,
+QWidget#welcomePage QPushButton:pressed {
     background: #18221d;
 }
 QDialog QPushButton[themeColorRole="true"]:checked {
@@ -629,13 +638,15 @@ QDialog QPushButton:disabled {
     color: #4f6257;
     border-color: #24362d;
 }
-QDialog QPushButton[dialogRole="primary"] {
+QDialog QPushButton[dialogRole="primary"],
+QWidget#welcomePage QPushButton#welcomeOpenFolder {
     background: #237349;
     color: #effaf4;
     border-color: #2f9a62;
     font-weight: 600;
 }
-QDialog QPushButton[dialogRole="primary"]:hover {
+QDialog QPushButton[dialogRole="primary"]:hover,
+QWidget#welcomePage QPushButton#welcomeOpenFolder:hover {
     background: #288454;
     border-color: #39bd79;
 }
@@ -653,6 +664,16 @@ QDialog QPushButton[dialogRole="destructive"] {
 QDialog QPushButton[dialogRole="destructive"]:hover {
     background: #633434;
     border-color: #9b5656;
+}
+QWidget#welcomePage QPushButton {
+    min-width: 210px;
+    min-height: 18px;
+    padding: 10px 16px;
+    font-size: 14px;
+}
+QWidget#welcomePage QPushButton:focus,
+QWidget#welcomePage QPushButton#welcomeOpenFolder:focus {
+    border-color: #7ee0b0;
 }
 QDialog QProgressBar {
     background: #111412;

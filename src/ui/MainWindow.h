@@ -64,6 +64,7 @@ protected:
 private:
     void buildActions();
     void buildUi();
+    void showWelcomePage();
     void openSettings();
     void loadSettings();
     void loadVaultSpellLanguages();
@@ -249,6 +250,7 @@ private:
     MarkdownEditor *m_editor = nullptr;
     GraphPage *m_graphPage = nullptr;
     QStackedWidget *m_pageStack = nullptr;
+    QWidget *m_welcomePage = nullptr;
     QWidget *m_notePage = nullptr;
     QWidget *m_centerColumn = nullptr; // width-capped title + body column
     QWidget *m_centerPane = nullptr;

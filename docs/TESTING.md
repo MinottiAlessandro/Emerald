@@ -10,7 +10,9 @@ top. Items marked **★** or **◆** cover historically high-risk regressions. F
 ---
 
 ## 1. First run & vault management
-- [ ] App launches with no vault and prompts / lets you open one.
+- [ ] Launch with no saved vault. Wait ten seconds, resize to a narrow window and cancel a folder picker. The three welcome choices stay visible. Typing and pressing **Ctrl+S** cannot create an unsaved draft. ★
+- [ ] Choose **Create a new folder…**, give the first note a title and body, save it and restart. Confirm the Markdown file exists in that folder and opens with the same text.
+- [ ] If the previous folder is unavailable, confirm Emerald shows the welcome screen. **Open Markdown file…** opens a single file in that window and leaves the previous vault preference intact.
 - [ ] **Open vault** (`Ctrl+O`) — pick a folder; the sidebar fills with its `.md` files.
 - [ ] **Switch vault** (`Ctrl+Shift+O`) — opens a different folder, sidebar reloads. ★
 - [ ] Re-launch the app — it reopens the last vault automatically.

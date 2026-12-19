@@ -101,6 +101,17 @@ QString releaseVersion(QString version) {
     return UpdateChannel::normalizedVersion(version);
 }
 
+QToolButton *makeGearButton(QWidget *parent, QMenu *menu) {
+    auto *gear = new QToolButton(parent);
+    gear->setObjectName(QStringLiteral("gearButton"));
+    gear->setText(QStringLiteral("⚙"));
+    gear->setToolTip(QObject::tr("Menu & settings"));
+    gear->setAccessibleName(gear->toolTip());
+    gear->setPopupMode(QToolButton::InstantPopup);
+    gear->setMenu(menu);
+    return gear;
+}
+
 // QComboBox always treats a row click as a completed single selection. A real
 // checkable menu is a better fit for stacked dictionaries: swallowing only an
 // action's release keeps the menu open, while QMenu still handles Escape,
@@ -1408,15 +1419,13 @@ MainWindow::MainWindow(const QString &standalonePath, QWidget *parent)
                 ? QStringLiteral("lastClosedVault")
                 : QStringLiteral("lastVault");
         const QString last = settings.value(startupKey).toString();
-        if (!last.isEmpty() && QDir(last).exists())
+        if (!last.isEmpty())
             openVault(last);
-        else
-            QTimer::singleShot(0, this, [this] {
-                notify(tr("Open a vault or Markdown file to begin  (Ctrl+O)"),
-                       6000);
-            });
     }
 
+    if (!hasDocumentSession())
+        showWelcomePage();
+    updateResponsiveLayout();
     maybeShowWhatsNew(hadPersistentSettings);
 }
 
@@ -1697,13 +1706,7 @@ void MainWindow::buildUi() {
     footer->setObjectName(QStringLiteral("sideFooter"));
     auto *frow = new QHBoxLayout(footer);
     frow->setContentsMargins(8, 4, 8, 4);
-    auto *gear = new QToolButton(footer);
-    gear->setObjectName(QStringLiteral("gearButton"));
-    gear->setText(QStringLiteral("⚙"));
-    gear->setToolTip(tr("Menu & settings"));
-    gear->setPopupMode(QToolButton::InstantPopup);
-    gear->setMenu(m_gearMenu);
-    frow->addWidget(gear);
+    frow->addWidget(makeGearButton(footer, m_gearMenu));
     frow->addStretch();
     // Current version, right-aligned on the gear's row.
     auto *version = new QLabel(QStringLiteral("v%1").arg(QApplication::applicationVersion()),
@@ -1823,6 +1826,71 @@ void MainWindow::buildUi() {
     connect(m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
 
     buildShortcutCheatsheet();
+}
+
+void MainWindow::showWelcomePage() {
+    // Only build this page when startup couldn't restore a document. The
+    // editor and its shortcuts must stay unavailable until saving is possible.
+    m_welcomePage = new QWidget(m_pageStack);
+    m_welcomePage->setObjectName(QStringLiteral("welcomePage"));
+    auto *layout = new QVBoxLayout(m_welcomePage);
+    layout->setContentsMargins(12, 12, 12, 8);
+    layout->setSpacing(10);
+    layout->addStretch();
+
+    auto *logo = new QLabel(m_welcomePage);
+    logo->setPixmap(QIcon(QStringLiteral(":/EmeraldClean.png"))
+                        .pixmap(QSize(72, 72), devicePixelRatioF()));
+    layout->addWidget(logo, 0, Qt::AlignHCenter);
+    auto *heading = new QLabel(tr("Where do you keep your notes?"), m_welcomePage);
+    heading->setObjectName(QStringLiteral("welcomeTitle"));
+    heading->setAlignment(Qt::AlignCenter);
+    heading->setWordWrap(true);
+    layout->addWidget(heading);
+    auto *hint =
+        new QLabel(tr("A vault is a folder of Markdown notes."), m_welcomePage);
+    hint->setAlignment(Qt::AlignCenter);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    layout->addSpacing(12);
+
+    auto *choices = new QVBoxLayout;
+    auto addChoice = [this, choices](const QString &name, const QString &text,
+                                     auto slot) {
+        auto *button = new QPushButton(text, m_welcomePage);
+        button->setObjectName(name);
+        button->setAutoDefault(true);
+        connect(button, &QPushButton::clicked, this, slot);
+        choices->addWidget(button);
+        return button;
+    };
+    auto *open = addChoice(QStringLiteral("welcomeOpenFolder"), tr("Open folder…"),
+                           &MainWindow::chooseVault);
+    open->setToolTip(
+        QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText));
+    addChoice(QStringLiteral("welcomeCreateFolder"), tr("Create a new folder…"),
+              &MainWindow::newVault);
+    addChoice(QStringLiteral("welcomeOpenFile"), tr("Open Markdown file…"),
+              &MainWindow::chooseStandaloneFile);
+    layout->addLayout(choices);
+    layout->setAlignment(choices, Qt::AlignHCenter);
+    // Keep file-open errors readable without covering any of the choices.
+    m_toast->setWordWrap(true);
+    m_toast->setAlignment(Qt::AlignCenter);
+    m_toast->setMaximumWidth(480);
+    auto *notice = new QHBoxLayout;
+    notice->addStretch();
+    notice->addWidget(m_toast, 1);
+    notice->addStretch();
+    layout->addLayout(notice);
+    layout->addStretch();
+    layout->addWidget(makeGearButton(m_welcomePage, m_gearMenu), 0, Qt::AlignLeft);
+
+    m_splitter->widget(0)->hide();
+    m_pageStack->addWidget(m_welcomePage);
+    m_pageStack->setCurrentWidget(m_welcomePage);
+    updateReadModeUi();
+    open->setFocus();
 }
 
 void MainWindow::buildShortcutCheatsheet() {
@@ -2083,7 +2151,7 @@ void MainWindow::notify(const QString &text, int ms) {
 }
 
 void MainWindow::positionToast() {
-    if (!m_toast)
+    if (!m_toast || m_welcomePage)
         return;
     m_toast->adjustSize();
     QWidget *target = m_activePage == PageLocation::Kind::Note
@@ -2306,7 +2374,6 @@ void MainWindow::loadSettings() {
     const QByteArray split = s.value(QStringLiteral("splitterState")).toByteArray();
     if (!split.isEmpty())
         m_splitter->restoreState(split);
-    updateResponsiveLayout();
 
     const bool ignoreNumbers =
         s.value(QStringLiteral("spellIgnoreNumbers"), true).toBool();
@@ -2412,8 +2479,10 @@ void MainWindow::updateReadModeUi() {
     const bool writableDocument = hasDocument && !locked && notePage;
     const bool writableVault = hasVault && !locked && notePage;
 
-    if (m_editor)
+    if (m_editor) {
         m_editor->setReadMode(locked);
+        m_editor->setReadOnly(locked || !hasDocument);
+    }
     if (m_findBar && m_findBar->isVisible())
         updateFindCounter();
     if (m_titleEdit)
@@ -2436,6 +2505,8 @@ void MainWindow::updateReadModeUi() {
         m_renameAction->setEnabled(writableDocument && !m_currentPath.isEmpty());
     if (m_saveAction)
         m_saveAction->setEnabled(writableDocument);
+    if (m_retrySave)
+        m_retrySave->setVisible(hasDocument);
     if (m_insertTemplateAction)
         m_insertTemplateAction->setEnabled(writableVault);
     if (m_insertImageAction)
@@ -2546,7 +2617,7 @@ void MainWindow::showMobileEditor() {
 }
 
 void MainWindow::updateResponsiveLayout() {
-    if (!m_splitter || !m_centerColumn || !m_mobileEditorBar)
+    if (m_welcomePage || !m_splitter || !m_centerColumn || !m_mobileEditorBar)
         return;
 
     const bool mobile = width() > 0 && width() <= kMobileBreakpoint;
@@ -3213,6 +3284,8 @@ void MainWindow::changeFontSize(int delta) {
 }
 
 void MainWindow::toggleSidebar() {
+    if (m_welcomePage)
+        return;
     if (m_mobileLayout) {
         if (m_mobileShowingNotes)
             showMobileEditor();
@@ -3249,8 +3322,10 @@ void MainWindow::newVault() {
         notify(tr("Couldn't create the vault"), 3000);
         return;
     }
-    openVault(dir.filePath(name));
-    notify(tr("Created vault “%1”").arg(name), 2500);
+    const QString path = dir.filePath(name);
+    openVault(path);
+    if (m_vault && m_vault->root() == path)
+        notify(tr("Created vault “%1”").arg(name), 2500);
 }
 
 void MainWindow::deleteCurrentNote() {
@@ -3529,6 +3604,11 @@ void MainWindow::chooseStandaloneFile() {
     if (path.isEmpty() || focusOpenDocument(path))
         return;
 
+    if (!hasDocumentSession()) {
+        openStandaloneFile(path);
+        return;
+    }
+
     // A standalone document is its own window. Opening one must not replace an
     // active vault or alter which vault is restored on the next normal launch.
     auto *window = new MainWindow(path);
@@ -3654,6 +3734,15 @@ void MainWindow::openVaultSwitcher() {
 }
 
 void MainWindow::openVault(const QString &path) {
+    const QFileInfo folder(path);
+    if (!folder.isDir() || !folder.isReadable()) {
+        // On startup the welcome page is built after this attempt.
+        QTimer::singleShot(0, this, [this, name = folder.fileName()] {
+            notify(tr("Could not open folder “%1”. Check its location and permissions.")
+                       .arg(name), 6000);
+        });
+        return;
+    }
     if (m_searchPreview && m_searchPopup)
         m_searchPopup->hide();
     // Vault-specific controls in a modeless Settings window describe the vault
@@ -3671,6 +3760,7 @@ void MainWindow::openVault(const QString &path) {
         }
     }
 
+    const bool fromWelcome = m_welcomePage != nullptr;
     captureCurrentPageState();
     if (!saveCurrent())
         return;
@@ -3724,6 +3814,11 @@ void MainWindow::openVault(const QString &path) {
     QSettings().setValue(QStringLiteral("lastVault"), path);
     setWindowTitle(QStringLiteral("Emerald — %1").arg(QFileInfo(path).fileName()));
     openInitialNote();
+    if (fromWelcome && !m_readMode && folder.isWritable() &&
+        m_vault->notes().isEmpty()) {
+        newNote();
+        return;
+    }
     if (m_mobileLayout) {
         if (m_currentPath.isEmpty())
             showMobileNotes();
@@ -4133,6 +4228,18 @@ bool MainWindow::openNoteByPath(
 
 void MainWindow::showNotePage() {
     m_activePage = PageLocation::Kind::Note;
+    if (m_welcomePage) {
+        m_toast->setParent(m_centerPane);
+        m_toast->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_toast->setWordWrap(false);
+        m_pageStack->removeWidget(m_welcomePage);
+        m_welcomePage->deleteLater();
+        m_welcomePage = nullptr;
+        m_splitter->widget(0)->show();
+        // A narrow window captures the desktop split before hiding the tree.
+        m_splitter->refresh();
+        updateResponsiveLayout();
+    }
     updateSplitterHandleWidth();
     if (m_pageStack && m_notePage)
         m_pageStack->setCurrentWidget(m_notePage);
@@ -4532,8 +4639,13 @@ bool MainWindow::saveWithRecovery(bool keepLocal) {
 }
 
 bool MainWindow::trySaveCurrent(QString &error, bool keepLocal) {
-    if (!hasDocumentSession())
-        return true;
+    if (!hasDocumentSession()) {
+        if (m_titleEdit->text().isEmpty() && m_editor->sourceDocument()->isEmpty())
+            return true;
+        error = tr("No folder or file is open. Save a copy before discarding "
+                   "this draft.");
+        return false;
+    }
 
     if (!m_standaloneMode && m_currentPath.isEmpty()) {
         const QString title = m_titleEdit->text().trimmed();
@@ -6154,6 +6266,11 @@ void MainWindow::closeEvent(QCloseEvent *event) {
 
     if (!saveCurrent()) {
         event->ignore();
+        return;
+    }
+    // The welcome page hides the sidebar. Preserve the last workspace layout.
+    if (!hasDocumentSession()) {
+        event->accept();
         return;
     }
     if (m_vault && m_graphPage)
